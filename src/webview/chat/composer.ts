@@ -13,6 +13,10 @@ import { addMessage } from './message.js';
 import { resetScroll, resetTools } from './conversation.js';
 import { renderSpell, scheduleSpell } from '../features/spell.js';
 import { handleFileKeydown, handleSuggestKeydown } from '../features/autocomplete.js';
+import { askBtw, btwOpen, dismissBtw } from '../features/btw.js';
+import { parseBtw } from '../../shared/slashCommand.js';
+import { notice } from '../ui/notifications.js';
+import { t } from '../core/i18n.js';
 
 const inputEl = $('input') as HTMLTextAreaElement;
 const inputBackdrop = $('inputBackdrop');
@@ -50,10 +54,27 @@ export function setSummarizing(on) {
   }
 
 // ---- Send ----
+// Clears the input box after its text was consumed (sent, or handled as a slash command).
+function clearInput() {
+  inputEl.value = '';
+  inputEl.style.height = 'auto';
+  renderSpell(); // clear the overlay underline
+}
+
 function send() {
   const doc = getDoc();
-  if (isStreaming || isSummarizing) return; // ignore sends while generating or summarizing
   const text = inputEl.value.trim();
+  // `/btw <question>`: a side question, answered in a card and never added to the conversation.
+  // Handled BEFORE the busy check on purpose — it can be asked while a response is streaming.
+  // Pending attachments are left alone (they belong to the next real message).
+  const side = parseBtw(text);
+  if (side !== null) {
+    if (isSummarizing) return;
+    if (side) { askBtw(side); clearInput(); }
+    else notice(t('Usage: /btw <question> — a side question that is not saved to the conversation.'), false);
+    return;
+  }
+  if (isStreaming || isSummarizing) return; // ignore sends while generating or summarizing
   if (!text && pending.length === 0) return;
   clearNotices();
   cancelOpenPrompt(); // a new turn: dismiss any stale confirm/elicit card from before
@@ -62,9 +83,7 @@ function send() {
   const attachments = pending.slice();
   addMessage('user', text, { attachments });
   if (doc) doc.messages.push({ role: 'user', content: text, attachments });
-  inputEl.value = '';
-  inputEl.style.height = 'auto';
-  renderSpell(); // clear the overlay underline
+  clearInput();
   pending = [];
   renderPending();
   setStreaming(true); // block resends until streamEnd/error
@@ -111,6 +130,7 @@ export function initComposer() {
     if (handleFileKeydown(e)) return;
     if (handleSuggestKeydown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    else if (e.key === 'Escape' && btwOpen()) { e.preventDefault(); e.stopPropagation(); dismissBtw(); } // close the /btw card
   });
   inputEl.addEventListener('input', () => {
     inputEl.style.height = 'auto';

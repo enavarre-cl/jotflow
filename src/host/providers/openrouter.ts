@@ -6,11 +6,11 @@ import { readLines, safeToolArgs } from './stream';
 import { isImageOutputModel, parseDataUrl } from './multimodal';
 import { openAIMessage } from './openaiFormat';
 
-// ── Shapes of the OpenAI-compatible REST/SSE responses we read (only the fields we use). ────────
+// ── Shapes of OpenRouter's (OpenAI-format) REST/SSE responses we read (only the fields we use). ──
 interface OpenAIArchitecture { input_modalities?: string[]; modality?: string }
 interface OpenAIModel {
   id?: string; architecture?: OpenAIArchitecture; supported_parameters?: string[];
-  context_length?: number; max_context_length?: number;
+  context_length?: number;
 }
 interface OpenAIModelsResponse { data?: OpenAIModel[] }
 interface OpenAIImagePart { image_url?: { url?: string }; url?: string }
@@ -27,18 +27,17 @@ interface OpenAIStreamChunk {
 }
 
 /**
- * Provider for OpenAI-API-compatible endpoints
- * (LM Studio, llama.cpp server, vLLM, LocalAI, etc.).
+ * Provider for OpenRouter (hosted models behind an OpenAI-format chat-completions API, plus
+ * OpenRouter's own extensions: `reasoning`, `top_a`, `repetition_penalty`, provider routing and
+ * image-output `modalities`).
  */
-export class OpenAIProvider implements LLMProvider {
-  readonly id = 'openai';
+export class OpenRouterProvider implements LLMProvider {
+  readonly id = 'openrouter';
 
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
-    // OpenRouter uses its own names (repetition_penalty, top_a) and supports `reasoning`.
-    private readonly openrouter: boolean = false,
-    // OpenRouter routing preference: '' | 'throughput' | 'latency' | 'price'.
+    // Routing preference across upstream providers: '' | 'throughput' | 'latency' | 'price'.
     private readonly routeSort: string = ''
   ) {}
 
@@ -71,10 +70,7 @@ export class OpenAIProvider implements LLMProvider {
         const hasIn = (k: string) => inputs.includes(k) || modality.includes(k);
         return {
           id: m.id as string, // guaranteed by the typeof m?.id === 'string' filter above
-          // OpenRouter exposes context_length; LM Studio sometimes max_context_length.
-          contextLength: typeof m.context_length === 'number' ? m.context_length
-            : typeof m.max_context_length === 'number' ? m.max_context_length
-            : undefined,
+          contextLength: typeof m.context_length === 'number' ? m.context_length : undefined,
           vision: hasIn('image') || undefined,
           files: hasIn('file') || undefined,
           audio: hasIn('audio') || undefined,
@@ -90,7 +86,7 @@ export class OpenAIProvider implements LLMProvider {
     p: GenerationParams,
     cb: StreamCallbacks
   ): Promise<ChatResult> {
-    // Image-output models (nano-banana / *-flash-image via OpenRouter): request the image modality
+    // Image-output models (nano-banana / *-flash-image): request the image modality
     // and skip tools, which they don't support.
     const imageOut = isImageOutputModel(model);
 
@@ -111,29 +107,25 @@ export class OpenAIProvider implements LLMProvider {
     if (p.temperature !== undefined) body.temperature = p.temperature;
     if (p.maxTokens !== undefined && p.maxTokens > 0) body.max_tokens = p.maxTokens;
     if (p.topP !== undefined) body.top_p = p.topP;
-    if (p.topK !== undefined) body.top_k = p.topK; // LM Studio / llama.cpp extension
+    if (p.topK !== undefined) body.top_k = p.topK;
     if (p.minP !== undefined) body.min_p = p.minP;
-    if (p.repeatPenalty !== undefined) {
-      // OpenRouter calls it repetition_penalty; LM Studio / llama.cpp calls it repeat_penalty.
-      if (this.openrouter) body.repetition_penalty = p.repeatPenalty;
-      else body.repeat_penalty = p.repeatPenalty;
-    }
+    if (p.repeatPenalty !== undefined) body.repetition_penalty = p.repeatPenalty; // OpenRouter's name for it
     if (p.presencePenalty !== undefined) body.presence_penalty = p.presencePenalty;
     if (p.frequencyPenalty !== undefined) body.frequency_penalty = p.frequencyPenalty;
     if (p.seed !== undefined) body.seed = p.seed;
-    if (p.topA !== undefined) body.top_a = p.topA; // OpenRouter-specific sampler
+    if (p.topA !== undefined) body.top_a = p.topA;
     if (p.stop && p.stop.length) body.stop = p.stop;
-    // OpenRouter: ask the reasoning model to return its thinking tokens.
-    if (p.thinking && this.openrouter) body.reasoning = { enabled: true };
-    // OpenRouter: routing preference across providers (speed/price).
-    if (this.openrouter && this.routeSort) body.provider = { sort: this.routeSort };
+    // Ask the reasoning model to return its thinking tokens.
+    if (p.thinking) body.reasoning = { enabled: true };
+    // Routing preference across upstream providers (speed/price).
+    if (this.routeSort) body.provider = { sort: this.routeSort };
 
     const reader = await postStream(this.url('/chat/completions'), {
       method: 'POST',
       headers: this.headers(),
       body: JSON.stringify(body),
       signal: cb.signal,
-    }, 'Backend');
+    }, 'OpenRouter');
     let answer = '';
     let thinking = '';
     const toolAcc: Record<string, { id: string; name: string; arguments: string }> = {};
@@ -162,7 +154,7 @@ export class OpenAIProvider implements LLMProvider {
       } catch {
         return; // Partial or non-JSON line: ignored.
       }
-      // Some servers (OpenRouter, etc.) send the error INSIDE the stream.
+      // OpenRouter can send the error INSIDE the stream.
       if (json?.error) {
         const err = json.error;
         let m = err?.message ?? JSON.stringify(err);
@@ -174,7 +166,7 @@ export class OpenAIProvider implements LLMProvider {
           if (meta.provider_name) m += ` (provider: ${meta.provider_name})`;
         }
         if (err?.code) m += ` [${err.code}]`;
-        throw new Error(`Backend (stream): ${m}`);
+        throw new Error(`OpenRouter (stream): ${m}`);
       }
       if (json?.usage) {
         usage = {
@@ -185,11 +177,11 @@ export class OpenAIProvider implements LLMProvider {
         if (typeof json.usage.cost === 'number') usage.cost = json.usage.cost;
       }
       const delta = json?.choices?.[0]?.delta ?? {};
-      // Image-output models (OpenRouter): images arrive in delta.images (streaming) or the final message.
+      // Image-output models: images arrive in delta.images (streaming) or the final message.
       collectImages(delta.images);
       collectImages(json?.choices?.[0]?.message?.images);
-      // Servers with a dedicated reasoning field (o1-style). OpenRouter also (and for some models,
-      // e.g. Gemini, ONLY) sends structured reasoning in reasoning_details: reasoning.text → text,
+      // A dedicated reasoning field (o1-style). OpenRouter also (and for some models, e.g. Google's,
+      // ONLY) sends structured reasoning in reasoning_details: reasoning.text → text,
       // reasoning.summary → summary (reasoning.encrypted has no readable text → skipped).
       let reasoning: string = delta.reasoning_content ?? delta.reasoning ?? '';
       if (!reasoning && Array.isArray(delta.reasoning_details)) {

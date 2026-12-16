@@ -8,10 +8,10 @@ management and neural text‑to‑speech without leaving the editor.
 
 ## Why Jotflow
 
-- 🔒 **Local‑first & private** — runs against your own LLM (LM Studio, Ollama…), your keys live in
+- 🔒 **Local‑first & private** — runs against your own LLM (Ollama, embedded or your own server), your keys live in
   VS Code SecretStorage, the managed server binds to `127.0.0.1`, and there is **no telemetry**.
-- 🧩 **Five backends, one UI** — OpenAI‑compatible, Ollama, OpenRouter, Google Gemini and
-  Anthropic Claude, switchable per conversation.
+- 🧩 **Two backends, one UI** — **Ollama** (local) and **OpenRouter** (hosted models), switchable
+  per conversation.
 - 📄 **Conversations as files** — each chat is a human‑readable `.chat` (config + history) you can
   diff, version and share.
 - 🦙 **Models, batteries included** — manage an embedded Ollama and browse/download models from the
@@ -31,6 +31,10 @@ management and neural text‑to‑speech without leaving the editor.
 - 💬 **Streaming** responses, token by token, with a **Stop** button (keeps what was streamed so far)
   and auto‑save after each turn. A **loop guard** cuts a model stuck repeating itself
   (`la la la la …`) and drops the repeated run.
+- 💭 **`/btw` side questions** — type `/btw <question>` in the composer to ask something about the
+  conversation **without adding it to the conversation**: the answer streams into a card over the
+  composer (no tools, one reply) and is never written to the `.chat`, so it doesn't cost context on
+  later turns. It works **while a response is still streaming**. Dismiss with **×** / `Esc`.
 - 🧠 **Reasoning / thinking** and **Tools** panels for models that expose them — each panel's
   **open/closed state is remembered per conversation** (saved in the `.chat`), so closing one keeps it
   closed even while the next answer streams its reasoning or tool calls.
@@ -54,8 +58,8 @@ management and neural text‑to‑speech without leaving the editor.
 - 🎚️ **Collapsible settings (⚙)** — the per‑conversation parameters are grouped into foldable
   sections (Response · Context · Capabilities · Sampling · Engine · Read aloud), **collapsed by
   default** with the system prompt open; the open/closed state is **remembered per conversation**.
-- 🖼️ **Attachments** (images & documents) and **image generation** — image‑output models like
-  Gemini *flash‑image* ("nano‑banana") render their images inline (copy / save to disk).
+- 🖼️ **Attachments** (images & documents) and **image generation** — image‑output models on
+  OpenRouter (e.g. *flash‑image* / "nano‑banana") render their images inline (copy / save to disk).
 - 📎 **`@file` mentions** in the composer **and when editing a message**: type `@`, pick a workspace
   file, insert its full path.
 - 🧾 **Export** to standalone HTML / PDF.
@@ -75,11 +79,8 @@ Configure any of these per conversation (in the ⚙ panel) or as the default in 
 
 | Backend | Endpoint / notes |
 | --- | --- |
-| **OpenAI‑compatible** | LM Studio, llama.cpp server, vLLM, LocalAI… (default `http://localhost:1234/v1`) |
 | **Ollama** | A local Ollama server (`http://localhost:11434`) **or the extension's own managed server** |
 | **OpenRouter** | Hosted models via `https://openrouter.ai/api/v1` |
-| **Google Gemini** | Generative Language API |
-| **Anthropic Claude** | Messages API |
 
 ## Quick start
 
@@ -88,8 +89,8 @@ Configure any of these per conversation (in the ⚙ panel) or as the default in 
    `.chat` file.
 3. Pick a backend in the ⚙ panel and start chatting.
 
-> Have **LM Studio** (local server enabled) or **Ollama** running first — or use a hosted backend
-> (OpenRouter / Gemini / Anthropic) with an API key.
+> Use the **embedded Ollama** (or have your own Ollama server running) — or use **OpenRouter** with
+> an API key.
 >
 > Set an API key with **“Jotflow: Set API Key (secure)”** — it's stored encrypted in VS Code
 > SecretStorage (there is no plain-settings option).
@@ -168,10 +169,9 @@ Settings under `Settings → Jotflow`:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `jotflow.provider` | `openai` | Default backend: `openai`, `ollama`, `openrouter`, `gemini` or `anthropic` |
+| `jotflow.provider` | `ollama` | Default backend: `ollama` or `openrouter` |
 | `jotflow.language` | `auto` | UI language: `auto`, `en`, `es`, `pt`, `fr`, `de`, `it` |
 | `jotflow.models.source` | `ollama` | Where the model explorer searches: `ollama` (library) or `huggingface` (GGUF) |
-| `jotflow.openai.baseUrl` | `http://localhost:1234/v1` | OpenAI‑compatible endpoint |
 | `jotflow.ollama.baseUrl` | `http://localhost:11434` | Ollama server URL (used when `managed` is off) |
 | `jotflow.ollama.managed` | `true` | Use the extension's own downloaded Ollama server |
 | `jotflow.ollama.port` | `0` | Managed server port (`0` = pick a free one) |
@@ -181,8 +181,6 @@ Settings under `Settings → Jotflow`:
 | `jotflow.openrouter.vendors` | _(empty)_ | Filter OpenRouter models by vendor (prefix before `/`) |
 | `jotflow.openrouter.customModels` | _(empty)_ | Extra model ids to add even if the API doesn't list them |
 | `jotflow.openrouter.sort` | _(default)_ | Provider routing preference (`throughput` / `latency` / `price`) |
-| `jotflow.gemini.baseUrl` | `https://generativelanguage.googleapis.com/v1beta` | Generative Language API endpoint |
-| `jotflow.anthropic.baseUrl` | `https://api.anthropic.com/v1` | Anthropic Messages API endpoint |
 | `jotflow.temperature` | `0.7` | Sampling temperature |
 | `jotflow.maxTokens` | `2048` | Max tokens (`-1` = unlimited) |
 | `jotflow.stopOnRepetition` | `true` | Cut a response once the model gets stuck repeating itself (answer, thinking or tool call); the text before the loop is kept |
@@ -215,7 +213,10 @@ Jotflow is **MIT** licensed. It bundles or downloads third‑party components un
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for the release history. **2.8.5** fixes **Summarize** on Ollama with
+See [CHANGELOG.md](CHANGELOG.md) for the release history. **3.0.0** adds **`/btw` side questions** (answered
+in a card, never saved to the conversation) and narrows the backends to **Ollama + OpenRouter** — the
+OpenAI‑compatible, Gemini and Anthropic backends are removed (breaking). **2.9.0** adds the **loop
+guard** and makes **Stop** keep the partial response. **2.8.5** fixes **Summarize** on Ollama with
 a large context (it no longer truncates the block being summarized). **2.8.4** lets you edit a message's
 **attachments** (remove/add photos), not just its text. **2.8.3** fixes cross-folder system-prompt
 globs (`../systems/*.md`) and flags missing layers in **red**. **2.8.2** polishes the side panels —

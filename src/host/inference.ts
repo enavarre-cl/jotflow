@@ -10,7 +10,7 @@ import { tr } from './i18n';
 /** Streamed channels watched by the loop guard (each with its own detector). */
 type LoopChannel = 'answer' | 'thinking' | 'tool';
 /** Shown (as a persistent banner) when the guard cuts a stream; English keys, translated via tr(). */
-const LOOP_NOTICE: Record<LoopChannel, string> = {
+export const LOOP_NOTICE: Record<LoopChannel, string> = {
   answer: '⚠️ Response stopped: the model got stuck repeating itself. The repeated text was dropped.',
   thinking: '⚠️ Response stopped: the model got stuck repeating itself while thinking. The repeated text was dropped.',
   tool: '⚠️ Response stopped: the model got stuck repeating itself in a tool call.',
@@ -30,6 +30,32 @@ export interface InferenceDeps {
   abortRef: { current: AbortController | undefined };
   /** Provider factory — a seam for tests. Defaults to the real `buildProvider`. */
   buildProvider?: (provider: ProviderId) => LLMProvider;
+}
+
+/**
+ * Maps a stored message to its wire form: role/content/media and, if present, the tool fields.
+ * Thinking is OMITTED. Text attachments are inlined into the content; attachment refs are resolved
+ * against the `.attach` sidecar. Shared by the chat turn and the `/btw` side question.
+ */
+export function toWireMessage(m: ChatMessage, resolveAttachment: (a: Attachment) => Attachment): ChatMessage {
+  let content = m.content;
+  const resolved = (m.attachments ?? []).map(resolveAttachment);
+  const hasData = (a: Attachment): boolean => typeof a.data === 'string' && a.data.length > 0;
+  // A `ref`-only attachment whose blob can't be resolved (e.g. the `.attach` sidecar was
+  // deleted) arrives with no `data`. Sending it empty makes the provider reject the whole
+  // request (400/502), and the broken message replays every turn — so drop it and leave the
+  // model a note instead of an empty image.
+  for (const a of resolved.filter((x) => !hasData(x))) content += `\n\n[Attachment unavailable: ${a.name}]`;
+  const media = resolved.filter((a) => (a.kind === 'image' || a.kind === 'document') && hasData(a));
+  for (const f of resolved.filter((a) => a.kind === 'text' && hasData(a))) {
+    content += `\n\n[Attached file: ${f.name}]\n${f.data}`;
+  }
+  const wm: ChatMessage = { role: m.role, content };
+  if (media.length) wm.attachments = media;
+  if (m.toolCalls) wm.toolCalls = m.toolCalls;
+  if (m.toolCallId) wm.toolCallId = m.toolCallId;
+  if (m.toolName) wm.toolName = m.toolName;
+  return wm;
 }
 
 /** Runs one chat turn: context trimming, the wire build, and the agentic tool loop. */
@@ -103,7 +129,7 @@ export async function runInference(
         history = history.slice(upTo);
       }
 
-      // After trimming, don't start with assistant/tool (would break function calling and Anthropic/Gemini).
+      // After trimming, don't start with assistant/tool (would break function calling).
       while (history.length && (history[0].role === 'assistant' || history[0].role === 'tool')) {
         history = history.slice(1);
       }
@@ -113,27 +139,7 @@ export async function runInference(
       if (summaryText) {
         wire.push({ role: 'system', content: `Summary of the previous conversation (compacted context):\n${summaryText}` });
       }
-      // Role/content/images are sent and, if present, tool fields. Thinking is OMITTED.
-      wire.push(...history.map((m) => {
-        let content = m.content;
-        const resolved = (m.attachments ?? []).map(resolveAttachment);
-        const hasData = (a: Attachment): boolean => typeof a.data === 'string' && a.data.length > 0;
-        // A `ref`-only attachment whose blob can't be resolved (e.g. the `.attach` sidecar was
-        // deleted) arrives with no `data`. Sending it empty makes the provider reject the whole
-        // request (400/502), and the broken message replays every turn — so drop it and leave the
-        // model a note instead of an empty image.
-        for (const a of resolved.filter((x) => !hasData(x))) content += `\n\n[Attachment unavailable: ${a.name}]`;
-        const media = resolved.filter((a) => (a.kind === 'image' || a.kind === 'document') && hasData(a));
-        for (const f of resolved.filter((a) => a.kind === 'text' && hasData(a))) {
-          content += `\n\n[Attached file: ${f.name}]\n${f.data}`;
-        }
-        const wm: ChatMessage = { role: m.role, content };
-        if (media.length) wm.attachments = media;
-        if (m.toolCalls) wm.toolCalls = m.toolCalls;
-        if (m.toolCallId) wm.toolCallId = m.toolCallId;
-        if (m.toolName) wm.toolName = m.toolName;
-        return wm;
-      }));
+      wire.push(...history.map((m) => toWireMessage(m, resolveAttachment)));
 
       const params = resolveGenerationParams(doc.params);
       if (allowTools && doc.params.tools) {

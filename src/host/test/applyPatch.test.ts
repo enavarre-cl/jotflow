@@ -34,10 +34,10 @@ test('applyPatch ignores invalid top-level field types', () => {
 
 test('applyPatch accepts a valid provider and rejects an unknown one', () => {
   const doc = makeDoc();
-  applyPatch(doc, { provider: 'anthropic' });
-  assert.equal(doc.provider, 'anthropic');
+  applyPatch(doc, { provider: 'openrouter' });
+  assert.equal(doc.provider, 'openrouter');
   applyPatch(doc, { provider: 'definitely-not-a-provider' });
-  assert.equal(doc.provider, 'anthropic'); // unchanged
+  assert.equal(doc.provider, 'openrouter'); // unchanged
 });
 
 test('applyPatch validates spellLang against the allowed set', () => {
@@ -228,4 +228,15 @@ test('systemPromptGlob: round-trips, drops blank, and applyPatch sets/clears it'
   assert.equal(doc.systemPromptGlob, '**/inst-*.md');
   applyPatch(doc, { systemPromptGlob: '' });
   assert.equal(doc.systemPromptGlob, undefined);
+});
+
+test('a .chat naming a removed backend (openai/gemini/anthropic) falls back to the default backend', () => {
+  for (const gone of ['openai', 'gemini', 'anthropic', 'nonsense', undefined]) {
+    const raw = JSON.stringify({ version: 2, provider: gone, model: 'm', messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(parseDoc(raw, { provider: 'openrouter', temperature: 0.7, maxTokens: 2048 }).provider, 'openrouter');
+    assert.equal(parseDoc(raw, { provider: 'ollama', temperature: 0.7, maxTokens: 2048 }).provider, 'ollama');
+  }
+  // …and the messages survive the migration.
+  const doc = parseDoc(JSON.stringify({ version: 2, provider: 'anthropic', model: 'm', messages: [{ role: 'user', content: 'hi' }] }), DEFAULTS);
+  assert.equal(doc.messages.length, 1);
 });

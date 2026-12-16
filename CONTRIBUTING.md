@@ -83,8 +83,8 @@ factory. To add a provider `foo`:
      }
    }
    ```
-   > If the API is **OpenAI-compatible**, skip the new file and reuse `OpenAIProvider`
-   > (as OpenRouter does in `buildProvider`).
+   > If the API speaks the **OpenAI chat-completions format**, start from `OpenRouterProvider`
+   > (`openrouter.ts`) and the shared message shaping in `openaiFormat.ts`.
 
 2. **`src/host/providers/index.ts`** — register it:
    - add `'foo'` to **`PROVIDER_IDS`** (this drives `ProviderId` + `isProviderId`);

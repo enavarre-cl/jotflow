@@ -2,7 +2,7 @@
   "name": "jotflow",
   "displayName": "Jotflow",
   "description": "%ext.description%",
-  "version": "2.9.0",
+  "version": "3.0.0",
   "publisher": "enavarre",
   "license": "MIT",
   "engines": {
@@ -416,20 +416,14 @@
           "jotflow.provider": {
             "type": "string",
             "enum": [
-              "openai",
               "ollama",
-              "gemini",
-              "anthropic",
               "openrouter"
             ],
             "enumDescriptions": [
-              "%config.provider.enum.openai%",
               "%config.provider.enum.ollama%",
-              "%config.provider.enum.gemini%",
-              "%config.provider.enum.anthropic%",
               "%config.provider.enum.openrouter%"
             ],
-            "default": "openai",
+            "default": "ollama",
             "description": "%config.provider.desc%"
           },
           "jotflow.temperature": {
@@ -465,19 +459,8 @@
         }
       },
       {
-        "title": "LM Studio / OpenAI",
-        "order": 2,
-        "properties": {
-          "jotflow.openai.baseUrl": {
-            "type": "string",
-            "default": "http://localhost:1234/v1",
-            "markdownDescription": "%config.openai.baseUrl.desc%"
-          }
-        }
-      },
-      {
         "title": "Ollama",
-        "order": 3,
+        "order": 2,
         "properties": {
           "jotflow.ollama.managed": {
             "type": "boolean",
@@ -509,30 +492,8 @@
         }
       },
       {
-        "title": "Google Gemini",
-        "order": 4,
-        "properties": {
-          "jotflow.gemini.baseUrl": {
-            "type": "string",
-            "default": "https://generativelanguage.googleapis.com/v1beta",
-            "markdownDescription": "%config.gemini.baseUrl.desc%"
-          }
-        }
-      },
-      {
-        "title": "Anthropic",
-        "order": 5,
-        "properties": {
-          "jotflow.anthropic.baseUrl": {
-            "type": "string",
-            "default": "https://api.anthropic.com/v1",
-            "markdownDescription": "%config.anthropic.baseUrl.desc%"
-          }
-        }
-      },
-      {
         "title": "OpenRouter",
-        "order": 6,
+        "order": 3,
         "properties": {
           "jotflow.openrouter.baseUrl": {
             "type": "string",
@@ -576,7 +537,7 @@
       },
       {
         "title": "%config.title.tools%",
-        "order": 7,
+        "order": 4,
         "properties": {
           "jotflow.tools.maxReadBytes": {
             "type": "number",
@@ -609,7 +570,7 @@
       },
       {
         "title": "%config.title.tts%",
-        "order": 8,
+        "order": 5,
         "properties": {
           "jotflow.tts.piperPath": {
             "type": "string",
@@ -703,12 +664,8 @@
     "chat",
     "llm",
     "ai",
-    "openai",
-    "anthropic",
-    "gemini",
     "ollama",
     "openrouter",
-    "lm studio",
     "mcp",
     "tools",
     "copilot",

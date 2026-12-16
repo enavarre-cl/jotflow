@@ -128,6 +128,7 @@ export function renderWebviewHtml(
         </div>
         <main id="messages"></main>
         <footer id="composer">
+          <div id="btw" class="hidden"></div>
           <div id="notices"></div>
           <div id="ctxBar" class="hidden" data-i18n-title="Context window usage" title="Context window usage">
             <div id="ctxTrack"><div id="ctxFill"></div></div>
@@ -138,7 +139,7 @@ export function renderWebviewHtml(
             <div id="attachments" class="hidden"></div>
             <div id="inputWrap">
               <div id="inputBackdrop" aria-hidden="true"></div>
-              <textarea id="input" rows="1" spellcheck="false" data-i18n-ph="Type a message…  (Enter to send · Shift+Enter for newline)" placeholder="Type a message…  (Enter to send · Shift+Enter for newline)"></textarea>
+              <textarea id="input" rows="1" spellcheck="false" data-i18n-ph="Type a message…  (Enter to send · Shift+Enter for newline · /btw for a side question)" placeholder="Type a message…  (Enter to send · Shift+Enter for newline · /btw for a side question)"></textarea>
             </div>
             <div id="inputToolbar">
               <button id="attachBtn" class="icon-btn" data-i18n-title="Attach image or file" title="Attach image or file">${UI.clip}</button>
@@ -162,10 +163,7 @@ export function renderWebviewHtml(
             <div class="cfg-row">
               <label>Backend</label>
               <select id="providerSelect" title="Backend">
-                <option value="openai">LM Studio / OpenAI</option>
                 <option value="ollama">Ollama</option>
-                <option value="gemini">Google Gemini</option>
-                <option value="anthropic">Anthropic Claude</option>
                 <option value="openrouter">OpenRouter</option>
               </select>
             </div>

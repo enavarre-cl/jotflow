@@ -17,14 +17,14 @@ export function documentAttachments(m: ChatMessage): Attachment[] {
   return (m.attachments ?? []).filter((a) => a.kind === 'document' && hasData(a));
 }
 
-/** data URL for an image (OpenAI/Gemini format in image_url). */
+/** data URL for an image (the OpenAI-format `image_url`). */
 export function dataUrl(a: Attachment): string {
   return `data:${a.mime};base64,${a.data}`;
 }
 
 /**
  * Does this model OUTPUT images (e.g. Gemini "nano-banana" / *-flash-image)? Such models need the
- * image modality requested and return image parts. Detected by id since neither API exposes it at
+ * image modality requested and return image parts. Detected by id since the API doesn't expose it at
  * call time; a false positive just yields a clear API error (the modality is rejected).
  */
 export function isImageOutputModel(model: string): boolean {

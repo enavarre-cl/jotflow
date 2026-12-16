@@ -61,6 +61,9 @@ export interface RouterCtx {
   sendHistory: () => void;
   loadModels: () => Promise<void>;
   handleSend: (text: string, attachments?: Attachment[]) => Promise<void>;
+  /** `/btw` side question: answered from the conversation, streamed to a card, never persisted. */
+  handleBtw: (text: string, id: number) => Promise<void>;
+  stopBtw: () => void;
   handleGenerate: () => Promise<void>;
   handleFork: (index: number, fromHere?: boolean) => Promise<void>;
   handleContinue: () => Promise<void>;
@@ -164,6 +167,14 @@ export async function routeMessage(msg: WebviewMessage, ctx: RouterCtx): Promise
           break;
         case 'stop':
           ctx.abortRef.current?.abort();
+          break;
+        case 'btw':
+          // Side question (`/btw …`). Deliberately NOT gated by busyRef: it only reads the doc and
+          // never writes it, so it can run alongside an in-flight turn (its whole point).
+          if (typeof msg.text === 'string' && msg.text.trim()) await ctx.handleBtw(msg.text, Number(msg.id) || 0);
+          break;
+        case 'btwStop':
+          ctx.stopBtw();
           break;
         case 'tts':
           if (msg.engine === 'chatterbox') {

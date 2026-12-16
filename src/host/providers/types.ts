@@ -110,7 +110,7 @@ export interface ChatResult {
 }
 
 /**
- * Common abstraction for any LLM backend (OpenAI-compatible or Ollama).
+ * Common abstraction for any LLM backend (Ollama or OpenRouter).
  */
 export interface LLMProvider {
   readonly id: string;

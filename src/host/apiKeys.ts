@@ -6,12 +6,12 @@ import { tr } from './i18n';
 // Backends that use an API key. The secret is stored as `jotflow.<id>.apiKey`. Ollama only needs
 // one for its cloud models (the local server proxies them once authenticated with OLLAMA_API_KEY).
 const KEY_PROVIDERS: { id: ProviderId; label: string }[] = [
-  { id: 'openai', label: 'LM Studio / OpenAI' },
-  { id: 'gemini', label: 'Google Gemini' },
-  { id: 'anthropic', label: 'Anthropic Claude' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'ollama', label: 'Ollama (cloud)' },
 ];
+// Backends that no longer exist. Their keys are deleted from SecretStorage on activation: nothing
+// can use them any more, and there is no UI left to remove them.
+const REMOVED_KEY_PROVIDERS = ['openai', 'gemini', 'anthropic'];
 
 /** Loads API keys from SecretStorage (encrypted) into the provider overrides. */
 export async function loadApiKeys(context: vscode.ExtensionContext): Promise<void> {
@@ -24,6 +24,7 @@ export async function loadApiKeys(context: vscode.ExtensionContext): Promise<voi
 /** Wires API keys: initial load, live reload on secret changes, and the setApiKey command. */
 export function registerApiKeys(context: vscode.ExtensionContext): void {
   void loadApiKeys(context); // populate overrides from SecretStorage on startup
+  for (const id of REMOVED_KEY_PROVIDERS) void context.secrets.delete(`jotflow.${id}.apiKey`);
   context.subscriptions.push(
     // If secrets change (another window, or the command), reload. Disposable so it is cleaned up on deactivate.
     context.secrets.onDidChange((e) => { if (e.key.startsWith('jotflow.') && e.key.endsWith('.apiKey')) void loadApiKeys(context); }),

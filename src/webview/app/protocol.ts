@@ -17,6 +17,7 @@ import { setStreaming, setSummarizing, applyDocZoom } from '../chat/composer.js'
 import { applyPanelState } from '../chat/panels.js';
 import { notice, showSummarizing, hideSummarizing, showTtsProgress, hideTtsProgress } from '../ui/notifications.js';
 import { showPrompt } from '../ui/prompt.js';
+import { btwDelta, btwEnd, btwError } from '../features/btw.js';
 
 const providerSelect = $('providerSelect') as HTMLSelectElement;
 const spellSelect = $('spellSelect') as HTMLSelectElement;
@@ -100,6 +101,15 @@ export function handleMessage(msg) {
     case 'streamEnd':
       streamEnd();
       setStreaming(false);
+      break;
+    case 'btwDelta':
+      btwDelta(msg.id, msg.delta);
+      break;
+    case 'btwEnd':
+      btwEnd(msg.id, msg.text, msg.notice);
+      break;
+    case 'btwError':
+      btwError(msg.id, msg.message);
       break;
     case 'history': {
       // Authoritative history after send/delete/merge: re-render with indices and actions.

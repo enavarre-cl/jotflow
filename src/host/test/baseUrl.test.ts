@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import { validateBaseUrl } from '../providers/baseUrl';
 
 test('validateBaseUrl accepts well-formed http(s) URLs', () => {
-  assert.equal(validateBaseUrl('https://api.anthropic.com/v1', { hasKey: true }), 'https://api.anthropic.com/v1');
+  assert.equal(validateBaseUrl('https://openrouter.ai/api/v1', { hasKey: true }), 'https://openrouter.ai/api/v1');
   assert.equal(validateBaseUrl('http://localhost:1234/v1', { hasKey: true }), 'http://localhost:1234/v1');
   assert.equal(validateBaseUrl('  http://127.0.0.1:11434  ', { hasKey: false }), 'http://127.0.0.1:11434');
   assert.equal(validateBaseUrl('http://[::1]:8080', { hasKey: true }), 'http://[::1]:8080');

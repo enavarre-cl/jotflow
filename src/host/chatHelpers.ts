@@ -71,7 +71,7 @@ export function errMsg(err: unknown): string {
     ? String((err as Record<string, unknown>).message)
     : String(err);
   if (/fetch failed|ECONNREFUSED|Failed to fetch/i.test(m)) {
-    return 'Could not connect to the backend. Is LM Studio / Ollama running? Check the URL in settings (🔧).';
+    return 'Could not connect to the backend. Is Ollama running? Check the URL in settings (🔧).';
   }
   return m;
 }

@@ -1,8 +1,7 @@
 # Jotflow — Architecture
 
 A VS Code extension that turns a `.chat` file into a full chat editor for LLMs, with
-pluggable backends (LM Studio / OpenAI-compatible, Ollama, Google Gemini, Anthropic,
-OpenRouter), local model & voice management (Ollama + Piper TTS), an agentic tool loop
+pluggable backends (Ollama and OpenRouter), local model & voice management (Ollama + Piper TTS), an agentic tool loop
 (built-in filesystem tools + MCP servers), live spell-check, multi-language UI, and
 neural text-to-speech.
 
@@ -41,7 +40,7 @@ graph TB
   end
 
   subgraph Ext["External"]
-    LLM["LLM APIs<br/>OpenAI/Ollama/Gemini/Anthropic/OpenRouter"]
+    LLM["LLM APIs<br/>Ollama · OpenRouter"]
     HF["Hugging Face<br/>GGUF models · Piper voices"]
     MCPSRV["MCP servers<br/>(.mcp.json, stdio)"]
   end
@@ -72,6 +71,7 @@ graph LR
     extension["extension.ts (434)<br/>activate · ChatEditorProvider"]
     router["messageRouter.ts (+ sysprompt)<br/>webview→host dispatch (~50 cases)"]
     chatOps["chatOps.ts<br/>send/fork/regenerate/variants"]
+    btw["btw.ts<br/>/btw side question (ephemeral)"]
     inference["inference.ts<br/>agentic loop"]
     attach["attachmentStore.ts<br/>.attach sidecar"]
     misc["webviewHtml · systemPrompt · summary · applyPatch<br/>loadModels · ttsBackend · localModels"]
@@ -83,9 +83,7 @@ graph LR
     types["types.ts (interfaces)"]
     index["index.ts (factory)"]
     baseurl["baseUrl.ts (URL validation)"]
-    openai["openai.ts (+ OpenRouter)"]
-    gemini["gemini.ts"]
-    anthropic["anthropic.ts"]
+    openrouter["openrouter.ts"]
     ollamaP["ollama.ts"]
     helpers["think.ts · stream.ts · multimodal.ts · httpError.ts"]
   end
@@ -122,7 +120,8 @@ graph LR
 
   extension --> router --> chatOps --> inference
   extension --> chatDocument
-  inference --> index --> openai & gemini & anthropic & ollamaP
+  router --> btw --> index
+  inference --> index --> openrouter & ollamaP
   index --> types & baseurl
   inference --> toolsTs --> mcp
   chatOps --> attach
@@ -130,7 +129,7 @@ graph LR
   extension --> piper
   extension --> views & mpanel & vpanel & dpanel & compare
   extension --> i18nTs & spell
-  openai & gemini & ocat --> httpTs
+  openrouter & ocat --> httpTs
 ```
 
 **Pure, testable cores** (no VS Code / no network, unit-tested in `src/host/test/`):
@@ -194,20 +193,18 @@ classDiagram
     +signal: AbortSignal
   }
   LLMProvider ..> StreamCallbacks
-  LLMProvider <|.. OpenAIProvider
-  LLMProvider <|.. GeminiProvider
-  LLMProvider <|.. AnthropicProvider
+  LLMProvider <|.. OpenRouterProvider
   LLMProvider <|.. OllamaProvider
-  note for OpenAIProvider "also serves OpenRouter (reasoning, top_a, provider sort, modalities)"
+  note for OpenRouterProvider "OpenAI-format API + reasoning, top_a, provider sort, modalities"
 ```
 
-- **OpenAIProvider** — OpenAI-compatible (LM Studio, llama.cpp, vLLM…) **and** OpenRouter.
-  Handles `<think>` splitting, `reasoning`/`reasoning_details`, tool-call accumulation, and
-  image-output (`modalities`).
-- **GeminiProvider** — Generative Language API; system → `systemInstruction`, image output
-  via `responseModalities`.
-- **AnthropicProvider** — Messages API; system extracted to the top-level `system`.
+- **OpenRouterProvider** — OpenRouter's OpenAI-format chat-completions API. Handles `<think>`
+  splitting, `reasoning`/`reasoning_details`, tool-call accumulation, provider routing (`sort`) and
+  image-output (`modalities`). Messages are shaped by `openaiFormat.ts`.
 - **OllamaProvider** — native `/api/chat`.
+
+A `.chat` (or a `jotflow.provider` setting) that still names a removed backend (`openai`, `gemini`,
+`anthropic`) falls back to the default backend on load.
 
 Shared helpers: `think.ts` (reasoning splitter), `stream.ts` (NDJSON/SSE line reader with a
 runaway-line cap), `multimodal.ts` (attachment + image-output detection), `httpError.ts`
@@ -256,7 +253,15 @@ Context management before sending: **"last N messages"** (token-budget capped) *
 
 Cutting a stream short never loses what was already streamed: `runInference` accumulates the deltas
 of the current call and, on **Stop** (the turn's `AbortController`) or a **loop-guard** cut, returns
-that partial text as the answer/thinking so the caller persists it like a normal reply. The guard
+that partial text as the answer/thinking so the caller persists it like a normal reply.
+
+**`/btw` side questions** (`btw.ts`) reuse the wire mapping but are a separate, read-only path: the
+composer intercepts `/btw <question>` (parser in `src/shared/slashCommand.ts`) and posts `btw`; the
+host builds a wire from the doc as it stands — same context selection as a turn, but it never
+summarizes, tool exchanges are flattened to text (no tool schemas are sent) and same-role neighbours
+are merged — and streams `btwDelta` / `btwEnd` / `btwError` to a card (`features/btw.ts`). It runs on
+its own `AbortController`, outside the busy lock (so it works mid-turn), and has no `writeDoc`:
+nothing reaches the `.chat`. The guard
 (`providers/loopGuard.ts`, `jotflow.stopOnRepetition`) watches each channel with three tail rules —
 exact period, collapsed vocabulary, collapsed alphabet — aborts the call's own controller on a hit,
 trims the text at the run's start, ends the turn (no tool calls from a degenerate model) and posts a
@@ -347,7 +352,7 @@ The **chat editor** is a graph of **ES modules** (`<script type="module">`) unde
 | `core/` | `vscode` · `icons` · `i18n` · `dom` | VS Code API handle, SVG icons, `t()`, DOM helpers + tooltips |
 | `render/` | `markdown` · `mermaid` | Markdown renderer (memoized) · Mermaid render + pan/zoom viewer |
 | `ui/` | `store` · `notifications` · `prompt` | single owner of `doc` · banners + summarizing indicator · the **confirm/elicit card** (tool confirmations + MCP elicitations over the composer) |
-| `features/` | `tts` · `find` · `autocomplete` · `spell` | read-aloud · find&replace · emoji/`@file` popups · spell overlay |
+| `features/` | `tts` · `find` · `autocomplete` · `spell` · `btw` | read-aloud · find&replace · emoji/`@file` popups · spell overlay · the `/btw` side-question card |
 | `chat/` | `message` · `conversation` · `composer` | one bubble · render + streaming + side panels · input/attachments/send |
 | `panels/` | `config` · `models` | ⚙ params + voices · status + model selector + context-budget bar |
 | `app/` | `protocol` · `main` | host→webview message dispatch · bootstrap + wiring |

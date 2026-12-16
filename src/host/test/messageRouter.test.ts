@@ -38,6 +38,8 @@ function makeCtx(opts: { doc?: ChatDoc | null; busy?: boolean; confirm?: boolean
     sendHistory: sync('sendHistory'),
     loadModels: asyncFn('loadModels'),
     handleSend: asyncFn('handleSend'),
+    handleBtw: asyncFn('handleBtw'),
+    stopBtw: sync('stopBtw'),
     handleGenerate: asyncFn('handleGenerate'),
     handleFork: asyncFn('handleFork'),
     handleContinue: asyncFn('handleContinue'),
@@ -132,6 +134,24 @@ test("'send' dispatches to handleSend and respects the busy lock", async () => {
   const busy = makeCtx({ busy: true });
   await route({ type: 'send', text: 'hi' }, busy.ctx);
   assert.ok(!had(busy.calls, 'handleSend'), 'a send while busy is dropped');
+});
+
+test("'btw' runs a side question even while a turn is busy; 'btwStop' cancels it", async () => {
+  const busy = makeCtx({ busy: true });
+  await route({ type: 'btw', text: 'what was that flag?', id: 7 }, busy.ctx);
+  const asked = busy.calls.find((c) => c.name === 'handleBtw');
+  assert.ok(asked, 'a side question is not gated by the busy lock');
+  assert.deepEqual(asked!.args, ['what was that flag?', 7]);
+  assert.ok(!had(busy.calls, 'handleSend') && !had(busy.calls, 'writeDoc'), 'it is not a turn and writes nothing');
+
+  const empty = makeCtx();
+  await route({ type: 'btw', text: '   ' }, empty.ctx);
+  assert.ok(!had(empty.calls, 'handleBtw'), 'an empty question is dropped');
+
+  const stop = makeCtx();
+  await route({ type: 'btwStop' }, stop.ctx);
+  assert.ok(had(stop.calls, 'stopBtw'));
+  assert.ok(!had(stop.calls, 'abort'), 'dismissing a side question does not stop the main turn');
 });
 
 test("'stop' aborts the in-flight request", async () => {

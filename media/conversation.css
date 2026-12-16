@@ -382,3 +382,67 @@
   background: var(--vscode-inputValidation-warningBackground, var(--vscode-charts-yellow, #e2c08d));
   color: var(--vscode-editor-foreground);
 }
+
+/* ── /btw side-question card over the composer (ephemeral: never part of the conversation) ── */
+#btw.hidden {
+  display: none;
+}
+.btw-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px dashed var(--vscode-focusBorder, var(--vscode-panel-border));
+  box-shadow: 0 2px 14px rgba(0, 0, 0, .28);
+  font-size: 13px;
+}
+.btw-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.btw-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+}
+.btw-question {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+/* The answer reuses the chat's `.msg .body` Markdown styles; reset the bubble chrome. */
+.msg.btw-msg {
+  max-width: none;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.msg.btw-msg.hidden {
+  display: none;
+}
+.btw-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+.btw-error {
+  font-size: 12px;
+  color: var(--vscode-errorForeground);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

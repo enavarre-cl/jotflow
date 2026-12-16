@@ -5,6 +5,32 @@ All notable changes to Jotflow. Format based on
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-16
+
+### Added
+- **`/btw` side questions.** Type `/btw <question>` in the composer to ask something about the
+  conversation without making it part of the conversation. The model answers from the conversation as
+  it stands (system prompt, summary and history), with **no tools** and in a single reply; the answer
+  streams into a card over the composer and is **never written to the `.chat`**, so it does not take
+  up context on later turns. It runs outside the turn's busy lock on its own `AbortController`, so it
+  can be asked **while a response is still streaming**; dismiss the card with **×** or `Esc` (which
+  also cancels a still-streaming answer). A new `/btw` replaces the open card. Covered by unit tests
+  (`btw.test.ts`): wire build, tool flattening, no-tools, no persistence, cancel, loop guard.
+
+### Removed
+- **Backends: OpenAI‑compatible (LM Studio / llama.cpp / vLLM…), Google Gemini and Anthropic Claude.**
+  Jotflow now talks to **Ollama** and **OpenRouter** only. **Breaking:** the `jotflow.openai.baseUrl`,
+  `jotflow.gemini.baseUrl` and `jotflow.anthropic.baseUrl` settings are gone, `jotflow.provider` accepts
+  only `ollama` / `openrouter` (new default: **`ollama`**, was `openai`), and the API keys stored for the
+  three removed backends are deleted from SecretStorage on activation. A `.chat` that names a removed
+  backend still opens: it falls back to your default backend (pick a model for it).
+
+### Internal
+- `providers/openai.ts` → `providers/openrouter.ts` (`OpenRouterProvider`): the non‑OpenRouter branches
+  (`repeat_penalty`, `max_context_length`, the `openrouter` flag) are gone. `gemini.ts` / `anthropic.ts`
+  deleted. The ⚙ panel's per-backend `only:` filters that listed every backend were dropped.
+- `toWireMessage` extracted from `runInference` (shared with `/btw`).
+
 ## [2.9.0] - 2026-09-07
 
 ### Added

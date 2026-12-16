@@ -15,6 +15,7 @@ import { runInference as runInferenceImpl } from './inference';
 import { routeMessage, WebviewMessage } from './messageRouter';
 import { setUiAsker, Asker, PromptResult } from './uiPrompt';
 import { makeChatOps } from './chatOps';
+import { makeBtw } from './btw';
 import { makeTtsBackend } from './ttsBackend';
 import { makeSystemPrompt, splitGlobPattern } from './systemPrompt';
 import { makeLoadModels } from './loadModels';
@@ -303,6 +304,10 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
 
     const { handleSend, handleGenerate, handleFork, handleContinue, handleRegenerate, setVariant, deleteVariant } =
       makeChatOps({ webview, document, getDoc, writeDoc, sendHistory: () => sendHistory(), runInference, attachStore, viewType: ChatEditorProvider.viewType });
+    // `/btw` side questions: read-only over the doc, own AbortController, never persisted.
+    const { handleBtw, stopBtw } = makeBtw({
+      webview, getDoc, modelContexts: () => modelContextsRef.value, resolveSystemPrompt, resolveAttachment: attachStore.resolve,
+    });
     const sendHistory = (): void => {
       const doc = getDoc();
       // Include `summary`: the summary is created during inference and, without this, the webview
@@ -338,7 +343,7 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
       }
       void routeMessage(msg, {
         webview, getDoc, writeDoc, pushDoc, pushLang, sendHistory, loadModels,
-        handleSend, handleGenerate, handleFork, handleContinue, handleRegenerate, setVariant, deleteVariant,
+        handleSend, handleBtw, stopBtw, handleGenerate, handleFork, handleContinue, handleRegenerate, setVariant, deleteVariant,
         ensureSummary, synthPiper, synthChatterbox, killPiper, resolveSystemPrompt, tlog, applyPatch,
         abortRef, busyRef, ttsTokenRef,
         spellWords: this.spellWords, downloadedVoiceIds: () => this.downloadedVoiceIds(),
@@ -414,6 +419,7 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
     const onLang = this.onLangChanged(() => pushLang());
     panel.onDidDispose(() => {
       abortRef.current?.abort();
+      stopBtw();
       for (const r of pendingPrompts.values()) r({ ok: false }); // cancel any open card
       pendingPrompts.clear();
       onMsg.dispose();

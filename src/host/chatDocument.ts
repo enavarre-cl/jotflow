@@ -1,4 +1,4 @@
-import { Attachment, ChatMessage, ChatVariant, GenerationParams, ProviderId, TokenUsage, validateProvider } from './providers';
+import { Attachment, ChatMessage, ChatVariant, GenerationParams, ProviderId, TokenUsage, isProviderId } from './providers';
 
 // ── Raw shapes as they appear in a loaded .chat file, before validation. Every field is `unknown`
 // because nothing about a hand-editable JSON file is guaranteed until each branch below narrows it;
@@ -292,7 +292,9 @@ export function parseDoc(text: string, defaults: ChatDefaults): ChatDoc {
   const doc: ChatDoc = {
     version: 2,
     title: typeof raw.title === 'string' ? raw.title : base.title,
-    provider: validateProvider(raw.provider),
+    // A missing/unknown backend — incl. one that was removed (openai, gemini, anthropic) — falls back
+    // to the user's default backend, so an old .chat still opens.
+    provider: isProviderId(raw.provider) ? raw.provider : base.provider,
     model: typeof raw.model === 'string' ? raw.model : '',
     systemPrompt,
     systemPromptFiles: systemPromptFiles.length ? systemPromptFiles : undefined,

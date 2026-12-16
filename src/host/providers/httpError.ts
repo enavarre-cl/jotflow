@@ -20,8 +20,7 @@ export function formatHttpError(
 
   let hint = '';
   if (status === 429) {
-    hint = 'Quota or rate limit exceeded. Wait a few seconds or try another model ' +
-      "(e.g. on Gemini's free tier the *-pro models aren't available; use gemini-2.5-flash).";
+    hint = 'Quota or rate limit exceeded. Wait a few seconds or try another model.';
   } else if (status === 401 || status === 403) {
     hint = 'Authentication rejected. Check the API key in the settings (🔧).';
   } else if (status === 404) {

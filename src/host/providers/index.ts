@@ -1,16 +1,14 @@
 import * as vscode from 'vscode';
 import { LLMProvider } from './types';
-import { OpenAIProvider } from './openai';
+import { OpenRouterProvider } from './openrouter';
 import { OllamaProvider } from './ollama';
-import { GeminiProvider } from './gemini';
-import { AnthropicProvider } from './anthropic';
 import { validateBaseUrl } from './baseUrl';
 
 export * from './types';
 export { validateBaseUrl } from './baseUrl';
 
 /** Single source of truth for supported backends. */
-export const PROVIDER_IDS = ['openai', 'ollama', 'gemini', 'anthropic', 'openrouter'] as const;
+export const PROVIDER_IDS = ['ollama', 'openrouter'] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** Type guard for a valid backend id. */
@@ -18,9 +16,15 @@ export function isProviderId(v: unknown): v is ProviderId {
   return PROVIDER_IDS.includes(v as ProviderId);
 }
 
-/** Normalizes a value to a valid backend id (defaults to 'openai'). */
+/** The backend used when none (or a no-longer-supported one) is configured. */
+export const DEFAULT_PROVIDER: ProviderId = 'ollama';
+
+/**
+ * Normalizes a value to a valid backend id (defaults to Ollama). This is also the migration path for
+ * `.chat` files / settings that still name a removed backend (`openai`, `gemini`, `anthropic`).
+ */
 export function validateProvider(v: unknown): ProviderId {
-  return isProviderId(v) ? v : 'openai';
+  return isProviderId(v) ? v : DEFAULT_PROVIDER;
 }
 
 /**
@@ -50,39 +54,16 @@ function ollamaBaseUrl(cfg: vscode.WorkspaceConfiguration): string {
 
 export function buildProvider(providerId: ProviderId): LLMProvider {
   const cfg = vscode.workspace.getConfiguration('jotflow');
-  if (providerId === 'ollama') {
-    // Managed Ollama is local and trusted; a user-set remote URL still gets sanity-checked. No key.
-    return new OllamaProvider(validateBaseUrl(ollamaBaseUrl(cfg), { hasKey: false }));
-  }
-  if (providerId === 'gemini') {
-    const key = resolveApiKey('gemini');
-    return new GeminiProvider(
-      validateBaseUrl(cfg.get<string>('gemini.baseUrl', 'https://generativelanguage.googleapis.com/v1beta'), { hasKey: !!key }),
-      key
-    );
-  }
-  if (providerId === 'anthropic') {
-    const key = resolveApiKey('anthropic');
-    return new AnthropicProvider(
-      validateBaseUrl(cfg.get<string>('anthropic.baseUrl', 'https://api.anthropic.com/v1'), { hasKey: !!key }),
-      key
-    );
-  }
   if (providerId === 'openrouter') {
-    // OpenRouter is compatible with the OpenAI API and supports the `reasoning` parameter.
     const key = resolveApiKey('openrouter');
-    return new OpenAIProvider(
+    return new OpenRouterProvider(
       validateBaseUrl(cfg.get<string>('openrouter.baseUrl', 'https://openrouter.ai/api/v1'), { hasKey: !!key }),
       key,
-      true,
       cfg.get<string>('openrouter.sort', '')
     );
   }
-  const key = resolveApiKey('openai');
-  return new OpenAIProvider(
-    validateBaseUrl(cfg.get<string>('openai.baseUrl', 'http://localhost:1234/v1'), { hasKey: !!key }),
-    key
-  );
+  // Managed Ollama is local and trusted; a user-set remote URL still gets sanity-checked. No key.
+  return new OllamaProvider(validateBaseUrl(ollamaBaseUrl(cfg), { hasKey: false }));
 }
 
 export interface ProviderInfo {
@@ -96,33 +77,6 @@ export interface ProviderInfo {
 /** Describes the active backend: human-readable label, endpoint, and API key status. */
 export function providerInfo(id: ProviderId): ProviderInfo {
   const cfg = vscode.workspace.getConfiguration('jotflow');
-  if (id === 'ollama') {
-    return {
-      id,
-      label: 'Ollama',
-      endpoint: ollamaBaseUrl(cfg),
-      needsKey: false,
-      hasKey: true,
-    };
-  }
-  if (id === 'gemini') {
-    return {
-      id,
-      label: 'Google Gemini',
-      endpoint: cfg.get<string>('gemini.baseUrl', 'https://generativelanguage.googleapis.com/v1beta'),
-      needsKey: true,
-      hasKey: !!resolveApiKey('gemini'),
-    };
-  }
-  if (id === 'anthropic') {
-    return {
-      id,
-      label: 'Anthropic Claude',
-      endpoint: cfg.get<string>('anthropic.baseUrl', 'https://api.anthropic.com/v1'),
-      needsKey: true,
-      hasKey: !!resolveApiKey('anthropic'),
-    };
-  }
   if (id === 'openrouter') {
     return {
       id,
@@ -134,8 +88,8 @@ export function providerInfo(id: ProviderId): ProviderInfo {
   }
   return {
     id,
-    label: 'LM Studio / OpenAI',
-    endpoint: cfg.get<string>('openai.baseUrl', 'http://localhost:1234/v1'),
+    label: 'Ollama',
+    endpoint: ollamaBaseUrl(cfg),
     needsKey: false,
     hasKey: true,
   };
@@ -145,7 +99,8 @@ export function providerInfo(id: ProviderId): ProviderInfo {
 export function chatDefaults() {
   const cfg = vscode.workspace.getConfiguration('jotflow');
   return {
-    provider: cfg.get<ProviderId>('provider', 'openai'),
+    // validateProvider: a settings.json that still names a removed backend falls back to the default.
+    provider: validateProvider(cfg.get<string>('provider', DEFAULT_PROVIDER)),
     temperature: cfg.get<number>('temperature', 0.7),
     maxTokens: cfg.get<number>('maxTokens', 2048),
   };
