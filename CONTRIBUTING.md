@@ -148,4 +148,6 @@ pushing to the VS Code Marketplace.
 
 - The published version is `package.json`'s `version` — **bump it before running**. Publishing is
   **idempotent**: re-running with an already-published version is a no-op.
-- Auth: a `VSCE_PAT` (Azure DevOps token with *Marketplace → Manage*) is stored as a repo secret.
+- Auth: the Marketplace job uses **Trusted Publishing** (GitHub OIDC) — no token is stored. It relies on a
+  policy on the publisher (marketplace.visualstudio.com/manage → Trusted Publishing) naming this repo,
+  the workflow `release.yml` and the environment `marketplace`. Open VSX still uses the `OVSX_PAT` secret.
