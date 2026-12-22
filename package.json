@@ -2,7 +2,7 @@
   "name": "jotflow",
   "displayName": "Jotflow",
   "description": "%ext.description%",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "publisher": "enavarre",
   "license": "MIT",
   "engines": {
@@ -18,7 +18,12 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "%capabilities.untrustedWorkspaces.desc%"
+      "description": "%capabilities.untrustedWorkspaces.desc%",
+      "restrictedConfigurations": [
+        "jotflow.ollama.modelsPath",
+        "jotflow.tts.piperPath",
+        "jotflow.tts.piperModel"
+      ]
     }
   },
   "contributes": {
@@ -486,6 +491,7 @@
           },
           "jotflow.ollama.baseUrl": {
             "type": "string",
+            "scope": "machine",
             "default": "http://localhost:11434",
             "markdownDescription": "%config.ollama.baseUrl.desc%"
           }
@@ -497,6 +503,7 @@
         "properties": {
           "jotflow.openrouter.baseUrl": {
             "type": "string",
+            "scope": "machine",
             "default": "https://openrouter.ai/api/v1",
             "markdownDescription": "%config.openrouter.baseUrl.desc%"
           },

@@ -33,7 +33,7 @@
   "cancelled": "annulée",
   "Cancelled": "Annulé",
   "Capabilities": "Capacités",
-  "capabilities.untrustedWorkspaces.desc": "Dans un espace de travail non approuvé, les serveurs MCP (.mcp) et l'écriture de fichiers (fs_write) sont désactivés ; tout le reste fonctionne.",
+  "capabilities.untrustedWorkspaces.desc": "Dans un espace de travail non approuvé, les serveurs MCP (.mcp) et l'écriture de fichiers (fs_write) sont désactivés, et les valeurs définies par l'espace de travail pour les chemins de Piper et le dossier des modèles Ollama sont ignorées ; tout le reste fonctionne.",
   "Click to view the summary": "Cliquez pour voir le résumé",
   "Close (Esc)": "Fermer (Échap)",
   "cmd.compareVersion.title": "Comparer les versions (chat rendu)",

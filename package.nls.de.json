@@ -33,7 +33,7 @@
   "cancelled": "abgebrochen",
   "Cancelled": "Abgebrochen",
   "Capabilities": "Funktionen",
-  "capabilities.untrustedWorkspaces.desc": "In einem nicht vertrauenswürdigen Workspace sind MCP-Server (.mcp) und das Schreiben von Dateien (fs_write) deaktiviert; alles andere funktioniert.",
+  "capabilities.untrustedWorkspaces.desc": "In einem nicht vertrauenswürdigen Workspace sind MCP-Server (.mcp) und das Schreiben von Dateien (fs_write) deaktiviert, und die vom Workspace gesetzten Werte für die Piper-Pfade und den Ollama-Modellordner werden ignoriert; alles andere funktioniert.",
   "Click to view the summary": "Zum Anzeigen der Zusammenfassung klicken",
   "Close (Esc)": "Schließen (Esc)",
   "cmd.compareVersion.title": "Versionen vergleichen (gerenderter Chat)",

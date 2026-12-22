@@ -404,6 +404,10 @@ graph LR
 - **Backend URL validation**: every configured `baseUrl` passes through `providers/baseUrl.ts`
   before use — malformed URLs and non-`http(s)` schemes are rejected, and attaching an **API key
   over plaintext `http` to a non-loopback host is refused** (the key would travel in cleartext).
+- **Settings a repo must not control**: a repo's `.vscode/settings.json` is untrusted input. The two
+  `baseUrl` settings (they decide where the API key and the conversation go) are `scope: machine`, so
+  a workspace value is never read; `tts.piperPath`, `tts.piperModel` and `ollama.modelsPath` are in
+  `restrictedConfigurations`, so a workspace value only applies once trusted (`manifest.test.ts`).
 - **Path confinement**: filesystem tools resolve and `realpath`-check every path against the
   workspace roots (blocks `../` and symlink escape).
 - **API keys** live in **SecretStorage** (encrypted), entered via a masked input command, not

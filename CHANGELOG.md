@@ -5,6 +5,20 @@ All notable changes to Jotflow. Format based on
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-22
+
+### Security
+- **A repository could redirect the OpenRouter API key to its own server.** A `.vscode/settings.json`
+  setting `jotflow.openrouter.baseUrl` was honored, even in Restricted Mode, so opening a `.chat` from
+  that repository sent the stored key there. `jotflow.openrouter.baseUrl` and `jotflow.ollama.baseUrl`
+  are now read from **user settings only**; a workspace value is ignored, trusted or not. If you set
+  either one in a workspace, move it to your user settings. Reported by Livio Victoriano
+  (GitHub: Gammaeater).
+- **A repository could choose the Piper binary in Restricted Mode.** A workspace value for
+  `jotflow.tts.piperPath` was executed on "read aloud" without the workspace being trusted. It is now
+  ignored until you trust the workspace, as are `jotflow.tts.piperModel` and
+  `jotflow.ollama.modelsPath`.
+
 ## [3.0.0] - 2026-12-16
 
 ### Added

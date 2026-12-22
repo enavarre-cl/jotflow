@@ -172,12 +172,12 @@ Settings under `Settings → Jotflow`:
 | `jotflow.provider` | `ollama` | Default backend: `ollama` or `openrouter` |
 | `jotflow.language` | `auto` | UI language: `auto`, `en`, `es`, `pt`, `fr`, `de`, `it` |
 | `jotflow.models.source` | `ollama` | Where the model explorer searches: `ollama` (library) or `huggingface` (GGUF) |
-| `jotflow.ollama.baseUrl` | `http://localhost:11434` | Ollama server URL (used when `managed` is off) |
+| `jotflow.ollama.baseUrl` | `http://localhost:11434` | Ollama server URL (used when `managed` is off). User settings only — ignored in a workspace's `.vscode/settings.json` |
 | `jotflow.ollama.managed` | `true` | Use the extension's own downloaded Ollama server |
 | `jotflow.ollama.port` | `0` | Managed server port (`0` = pick a free one) |
 | `jotflow.ollama.modelsPath` | _(empty)_ | Optional `OLLAMA_MODELS` path |
 | `jotflow.ollama.maxConcurrentDownloads` | `2` | Parallel model downloads |
-| `jotflow.openrouter.baseUrl` | `https://openrouter.ai/api/v1` | OpenRouter endpoint |
+| `jotflow.openrouter.baseUrl` | `https://openrouter.ai/api/v1` | OpenRouter endpoint. User settings only — ignored in a workspace's `.vscode/settings.json` |
 | `jotflow.openrouter.vendors` | _(empty)_ | Filter OpenRouter models by vendor (prefix before `/`) |
 | `jotflow.openrouter.customModels` | _(empty)_ | Extra model ids to add even if the API doesn't list them |
 | `jotflow.openrouter.sort` | _(default)_ | Provider routing preference (`throughput` / `latency` / `price`) |

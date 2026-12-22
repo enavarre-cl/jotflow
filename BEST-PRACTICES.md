@@ -308,7 +308,9 @@ deps as static or `external`.
 ## U. Security
 
 **U1.** **Secrets in `SecretStorage`**, never in settings or on disk (API keys via `KEY_PROVIDERS`).
-**U2.** **Respect `untrustedWorkspaces`**: features with FS/exec degrade gracefully.
+**U2.** **Respect `untrustedWorkspaces`**: features with FS/exec degrade gracefully. `limited` alone
+does **not** filter settings: a setting that decides where a credential goes is `scope: machine`, and
+one that names a binary or a path to load goes in `restrictedConfigurations`.
 **U3.** **Webview with strict CSP**: `nonce` per script, no inline scripts, no `eval`.
 **U4.** **Never `innerHTML` with user/model data** (XSS): use `textContent`, build DOM or
 sanitize the markdown; escape names (`escapeHtml`) before interpolating.

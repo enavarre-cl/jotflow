@@ -1,5 +1,5 @@
 {
-  "capabilities.untrustedWorkspaces.desc": "In an untrusted workspace, MCP servers (.mcp) and file writing (fs_write) are disabled; everything else works.",
+  "capabilities.untrustedWorkspaces.desc": "In an untrusted workspace, MCP servers (.mcp) and file writing (fs_write) are disabled, and the workspace's own values for the Piper paths and the Ollama models folder are ignored; everything else works.",
   "cmd.compareVersion.title": "Compare versions (rendered chat)",
   "cmd.engine.delete.title": "Delete engine",
   "cmd.engine.install.title": "Install engine",

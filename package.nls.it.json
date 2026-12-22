@@ -33,7 +33,7 @@
   "cancelled": "annullata",
   "Cancelled": "Annullato",
   "Capabilities": "Funzionalità",
-  "capabilities.untrustedWorkspaces.desc": "In un workspace non attendibile vengono disattivati i server MCP (.mcp) e la scrittura di file (fs_write); il resto funziona.",
+  "capabilities.untrustedWorkspaces.desc": "In un workspace non attendibile vengono disattivati i server MCP (.mcp) e la scrittura di file (fs_write), e vengono ignorati i valori definiti dal workspace per i percorsi di Piper e la cartella dei modelli di Ollama; il resto funziona.",
   "Click to view the summary": "Clicca per vedere il riepilogo",
   "Close (Esc)": "Chiudi (Esc)",
   "cmd.compareVersion.title": "Confronta versioni (chat renderizzata)",

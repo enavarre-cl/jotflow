@@ -33,7 +33,7 @@
   "cancelled": "cancelada",
   "Cancelled": "Cancelado",
   "Capabilities": "Recursos",
-  "capabilities.untrustedWorkspaces.desc": "Em um workspace não confiável, os servidores MCP (.mcp) e a escrita de arquivos (fs_write) são desativados; o restante funciona.",
+  "capabilities.untrustedWorkspaces.desc": "Em um workspace não confiável, os servidores MCP (.mcp) e a escrita de arquivos (fs_write) são desativados, e os valores que o próprio workspace definir para os caminhos do Piper e a pasta de modelos do Ollama são ignorados; o restante funciona.",
   "Click to view the summary": "Clique para ver o resumo",
   "Close (Esc)": "Fechar (Esc)",
   "cmd.compareVersion.title": "Comparar versões (chat renderizado)",
