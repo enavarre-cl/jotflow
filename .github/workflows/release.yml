@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -105,7 +105,7 @@ jobs:
       contents: read
       id-token: write # lets the job request the GitHub OIDC token that the Marketplace exchanges
     steps:
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22 # `vsce publish --oidc` needs @vscode/vsce >= 4, which needs Node >= 22
       - uses: actions/download-artifact@v8
@@ -135,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: open-vsx # approval gate + OVSX_PAT
     steps:
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
       - uses: actions/download-artifact@v8
