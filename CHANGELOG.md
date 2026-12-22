@@ -5,6 +5,17 @@ All notable changes to Jotflow. Format based on
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-22
+
+### Security
+- **Dependencies updated to patched versions.** `undici` 6.29.2 (network requests through a proxy and
+  `web_fetch`) and `mermaid` 11.17.2 (diagrams) fix published advisories. The build and lint tools
+  were updated too; they are not part of the extension.
+
+### Internal
+- Fixed three `package-lock.json` entries whose version did not match the package they download.
+- The README lists only recent highlights; the full history stays in this file.
+
 ## [3.0.1] - 2026-12-22
 
 ### Security

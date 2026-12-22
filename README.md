@@ -213,49 +213,13 @@ Jotflow is **MIT** licensed. It bundles or downloads third‑party components un
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) for the release history. **3.0.0** adds **`/btw` side questions** (answered
-in a card, never saved to the conversation) and narrows the backends to **Ollama + OpenRouter** — the
-OpenAI‑compatible, Gemini and Anthropic backends are removed (breaking). **2.9.0** adds the **loop
-guard** and makes **Stop** keep the partial response. **2.8.5** fixes **Summarize** on Ollama with
-a large context (it no longer truncates the block being summarized). **2.8.4** lets you edit a message's
-**attachments** (remove/add photos), not just its text. **2.8.3** fixes cross-folder system-prompt
-globs (`../systems/*.md`) and flags missing layers in **red**. **2.8.2** polishes the side panels —
-**collapsible** tool activity with 256-char previews, and a tidier system-prompt layer list
-(start-truncated names, hover actions, no row jump). **2.8.0** drives the layered system prompt
-from a **path/glob + Refresh** (additive — keeps your order, re-adds removed-but-matching files, never
-drops hand-picked ones). **2.7.0** turns Jotflow into a **coding
-agent**: `fs_edit`/`fs_delete`/`fs_move`/`temp_dir` file tools, a gated **`run_command`** shell
-(on by default, confirmed per command), **paginated** `fs_read`, the full **MCP roots + elicitation**
-surface, and tool confirmations rendered as an **inline card** in the chat. **2.6.8–2.6.14** unify all
-source under `src/` (`host`/`webview`/`shared`), gate every push with **CI** + Dependabot, make the model catalog
-**degrade gracefully** (circuit breaker + contingency notice), vendor **Mermaid** from npm (so **no**
-`.js` is committed), and move **API keys to SecretStorage-only** (the plaintext-settings path was
-removed). **2.6.1–2.6.7** migrate the **entire webview to TypeScript** with an esbuild build (zero
-hand-written `.js` in the repo — only vendored libs and generated bundles remain) and add integration
-tests for the webview↔host protocol and the agentic turn. **2.6.0** drops the YouTube path for
-Chatterbox voice cloning (removing yt-dlp entirely): a reference voice is now cloned from a **local
-audio/video file** you pick (ogg/mp4/mp3/wav) with a start/end trim — no network fetch, no ToS gray
-area. **2.5.0** reorganises the ⚙ settings into
-**collapsible sections** (collapsed by default, state remembered per conversation) and **remembers the
-chat zoom** per `.chat`. **2.4.0** makes the system prompt a
-**layered** one — an open inline base plus multiple ordered `.md` files you can add, reorder and
-toggle (concatenated, in order, at send time); the legacy single `systemPromptFile` is migrated into
-one layer automatically. **2.3.5** stops a chat whose `.attach`
-sidecar was deleted from failing every turn with a provider `400`/`502`. **2.3.4** fixes a scroll jump
-when deleting a message that has an image. **2.3.3** makes the **Reasoning / Tools** panels remember their
-open/closed state **per conversation** (so they stop popping back open while streaming), fixes the
-previously‑dead `jotflow.tts.chatterboxExaggeration` setting, and shows chat images at full bubble
-width. **2.3.x** adds **Chatterbox** voice‑cloning
-TTS (clone a voice from a YouTube fragment; fast 4‑bit MLX on Apple Silicon), an **engines management
-panel** (progress + RAM), and `@file` mentions while editing a message. **2.1.2** bundles the extension host with
-esbuild for a smaller, faster package. **2.1.1** is a security hardening pass that clears all GitHub
-CodeQL alerts (DOM-allowlist HTML sanitizer, Blob-URL images, etc.). **2.1.0** makes
-the model explorer source configurable (Ollama library by default, Hugging Face optional), adds Ollama
-**cloud** models (register + API key) and richer detail pages (README + Context/Size). **2.0.0** is the rebrand from
-Parley to Jotflow (no functional change; the major bump reflects the new identity and extension ID). The
-preceding quality passes against [BEST-PRACTICES.md](BEST-PRACTICES.md) still apply: **1.6.0 / 1.6.1**
-closed a security + reliability audit, and **1.6.2** is a best-practices conformance pass over every
-source file (module sizes, linting, test coverage) with no behavior change.
+Recent highlights — every release is in [CHANGELOG.md](CHANGELOG.md):
+
+- **3.0.1** — Security fix: a repository's settings can no longer redirect your API key. Please update.
+- **3.0** — `/btw` side questions. Backends are now Ollama and OpenRouter only (breaking).
+- **2.9** — Loop guard for models stuck repeating themselves; Stop keeps the partial response.
+- **2.8** — System-prompt layers from a path or glob; edit a message's attachments.
+- **2.7** — Coding agent: file tools, a confirmed `run_command` shell, MCP roots and elicitation.
 
 ## Contributing
 
