@@ -2,23 +2,14 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import * as dns from 'dns';
 import { readTextWindow } from './fsRead';
 import { McpManager } from './mcp';
 import { ToolSchema } from './providers';
-import { ipIsPrivate } from './net';
-import { safeWebFetch } from './http';
 import { errMsg } from './chatHelpers';
 import { runShellCommand } from './shellTool';
 import { uiPrompt } from './uiPrompt';
-
-/** Rejects a host that resolves to an internal/private IP (anti-SSRF). Checks ALL its IPs. */
-async function assertSafeHost(hostname: string): Promise<void> {
-  let addrs: { address: string }[];
-  try { addrs = await dns.promises.lookup(hostname, { all: true }); }
-  catch { throw new Error('Could not resolve host.'); }
-  for (const a of addrs) if (ipIsPrivate(a.address)) throw new Error('Internal/private host blocked (SSRF).');
-}
+import { ToolReturn, readImageFile } from './toolImages';
+import { runWebFetch } from './webFetchTool';
 
 function workspaceRoot(): string {
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -94,25 +85,6 @@ function assertWritable(abs: string): void {
 
 const EXCLUDE = '**/{node_modules,.git,out,dist,build,.vscode-test,.next,coverage}/**';
 
-/** Converts HTML to readable text (strips scripts/styles/tags and decodes basic entities). */
-function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script[^>]*>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style[^>]*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<\/(p|div|br|li|h[1-6]|tr|article|section)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&') // decode last so "&amp;lt;" → "&lt;" (literal), not "<" (double-unescape)
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n\s*\n\s*\n+/g, '\n\n')
-    .trim();
-}
-
 const DEFAULT_MAX_READ = 100_000; // bytes
 
 /** Read limit for fs_read (global setting, with a robust fallback if broken). 0 = unlimited. */
@@ -137,7 +109,7 @@ export function applyTextEdit(content: string, oldText: string, newText: string,
 }
 
 /** Native workspace tools (fs_*, web, editor, shell). `signal` lets a long tool be aborted (Stop). */
-const BUILTIN: { schema: ToolSchema; enabled?: () => boolean; run: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<string> }[] = [
+const BUILTIN: { schema: ToolSchema; enabled?: () => boolean; run: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolReturn> }[] = [
   {
     schema: {
       name: 'fs_list',
@@ -153,7 +125,7 @@ const BUILTIN: { schema: ToolSchema; enabled?: () => boolean; run: (args: Record
   {
     schema: {
       name: 'fs_read',
-      description: 'Reads a text file in the workspace. For a large file, pass offset (a byte position) to read the next window — the result says where to continue.',
+      description: 'Reads a file in the workspace: a text file, or an image (JPEG, PNG, WebP, GIF), which is shown to you so you can look at it. For a large text file, pass offset (a byte position) to read the next window — the result says where to continue.',
       parameters: {
         type: 'object',
         properties: {
@@ -167,6 +139,9 @@ const BUILTIN: { schema: ToolSchema; enabled?: () => boolean; run: (args: Record
       const file = resolveInWorkspace(String(a?.path ?? ''));
       if (fs.statSync(file).isDirectory()) throw new Error('Path is a directory — use fs_list.');
       const offset = Math.max(0, Math.floor(Number(a?.offset) || 0));
+      // A picture is handed to the model as an image (detected by its magic bytes, not its extension).
+      const image = offset === 0 ? readImageFile(file, String(a?.path ?? '')) : null;
+      if (image) return image;
       // Byte window, character-aligned (never splits a multibyte char across reads); never loads it all.
       const w = readTextWindow(file, offset, maxReadBytes());
       return w.more
@@ -346,7 +321,7 @@ const BUILTIN: { schema: ToolSchema; enabled?: () => boolean; run: (args: Record
   {
     schema: {
       name: 'web_fetch',
-      description: 'Downloads a URL (http/https) and returns its content as text. Useful for reading websites, RSS, or APIs.',
+      description: 'Downloads a URL (http/https) and returns its content as text; an image URL (JPEG, PNG, WebP, GIF) is shown to you as an image. Useful for reading websites, RSS, or APIs.',
       parameters: {
         type: 'object',
         properties: {
@@ -356,44 +331,7 @@ const BUILTIN: { schema: ToolSchema; enabled?: () => boolean; run: (args: Record
         required: ['url'],
       },
     },
-    run: async (a, signal) => {
-      let url = String(a?.url ?? '');
-      if (!/^https?:\/\//i.test(url)) throw new Error('Only http/https URLs are allowed.');
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 20000);
-      // Wire the turn's Stop signal into this fetch so pressing Stop cancels it (not just the 20s timer).
-      const onAbort = () => controller.abort();
-      if (signal) { if (signal.aborted) controller.abort(); else signal.addEventListener('abort', onAbort); }
-      try {
-        // Follows redirects manually, validating the host at EACH hop (defense in depth on top of the
-        // connect-time IP check in safeWebFetch, which closes the DNS-rebinding window).
-        let res: Response | null = null;
-        for (let hop = 0; hop < 6; hop++) {
-          const u = new URL(url);
-          if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Only http/https URLs are allowed.');
-          await assertSafeHost(u.hostname);
-          res = await safeWebFetch(url, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Jotflow)', Accept: '*/*' },
-            signal: controller.signal,
-            redirect: 'manual',
-          });
-          const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
-          if (!loc) break;
-          url = new URL(loc, url).toString(); // validates the next hop on the next iteration
-        }
-        if (!res) throw new Error('No response.');
-        if (!res.ok) return `HTTP error ${res.status} ${res.statusText} fetching ${url}`;
-        const ctype = res.headers.get('content-type') || '';
-        let text = await res.text();
-        if (!a?.raw && /html/i.test(ctype)) text = htmlToText(text);
-        const limit = maxReadBytes();
-        if (text.length > limit) text = text.slice(0, limit) + `\n… (truncated, ${text.length} characters)`;
-        return text || '(empty)';
-      } finally {
-        clearTimeout(timer);
-        if (signal) signal.removeEventListener('abort', onAbort);
-      }
-    },
+    run: (a, signal) => runWebFetch(a, signal, maxReadBytes()),
   },
   {
     schema: {
@@ -469,7 +407,7 @@ export class ToolHub {
     return [...builtin.map((b) => b.schema), ...this.mcp.toolSchemas()];
   }
 
-  async call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  async call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolReturn> {
     const builtin = BUILTIN.find((b) => b.schema.name === name);
     if (builtin) return builtin.run(args, signal);
     // MCP tools use the `server__tool` separator. Without it (e.g. the model invents `fs_//read`),

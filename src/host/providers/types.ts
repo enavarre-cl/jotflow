@@ -88,7 +88,7 @@ export interface ModelInfo {
   id: string;
   contextLength?: number; // context window size in tokens, if the backend exposes it
   // Capabilities (as declared by the backend):
-  vision?: boolean;
+  vision?: boolean; // image input. `false` = known not to accept images; absent = the backend doesn't say
   files?: boolean;
   audio?: boolean;
   tools?: boolean;
@@ -107,6 +107,10 @@ export interface ChatResult {
   toolCalls?: ToolCall[]; // if the model requested tool execution
   usage?: TokenUsage; // tokens reported by the backend
   images?: GenImage[]; // images returned by an image-output model
+  /** Why the model stopped, as the backend names it: 'stop', 'length' (output limit reached), 'tool_calls'… */
+  finishReason?: string;
+  /** Diagnostics for the log: sizes per stream field and the upstream that served it. Never content. */
+  diag?: string;
 }
 
 /**

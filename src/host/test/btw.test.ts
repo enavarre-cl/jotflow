@@ -85,6 +85,23 @@ test('tool exchanges are flattened to text (no tool role, no toolCalls on the wi
   assert.ok(wire[3].content.startsWith('[Tool result: fs_read]\nFILE BODY\n\n')); // result + the question
 });
 
+test('an image a tool returned travels with its flattened result (or a note, without image input)', () => {
+  const doc = mkDoc([
+    { role: 'user', content: 'look' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'fs_read', arguments: '{}' }] },
+    { role: 'tool', content: 'Image: cat.webp', toolCallId: 'c1', toolName: 'fs_read', attachments: [{ kind: 'image', name: 'cat.webp', mime: 'image/webp', data: 'UklGRg==' }] },
+    { role: 'assistant', content: 'A cat.' },
+  ]);
+  const seen = wireOf(doc);
+  const flat = seen.find((m) => m.content.startsWith('[Tool result: fs_read]'));
+  assert.equal(flat?.role, 'user');
+  assert.equal(flat?.attachments?.[0].name, 'cat.webp');
+
+  const blind = buildBtwWire(doc, 'why?', { sysPrompt: 'SYS', resolveAttachment: (a) => a, canSee: false });
+  assert.ok(blind.every((m) => !m.attachments));
+  assert.ok(blind.some((m) => /NOT shown to you/.test(m.content)));
+});
+
 test('an existing summary replaces the messages it covers (auto-summary on)', () => {
   const doc = mkDoc([
     { role: 'user', content: 'old q' }, { role: 'assistant', content: 'old a' },

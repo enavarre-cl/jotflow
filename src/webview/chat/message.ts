@@ -195,11 +195,10 @@ export function addMessage(role, content, opts) {
     body.className = 'body';
     const hasImage = Array.isArray(opts.attachments) && opts.attachments.some((a) => a.kind === 'image');
     if (role === 'assistant' && !opts.cursor && !(content && content.trim()) && !hasImage) {
-      // Empty response (some models put everything into reasoning): clear note instead of a blank bubble.
-      // Skipped when the response is an image (nano-banana): the image below IS the content.
-      body.innerHTML = opts.thinking
-        ? '<span class="empty-note">' + escapeHtml(t('The model put the whole response in its reasoning 🧠 — turn off «Reasoning / thinking» in ⚙ to see it here.')) + '</span>'
-        : '<span class="empty-note">' + escapeHtml(t('(empty response)')) + '</span>';
+      // Empty response: a clear note instead of a blank bubble. (A reply that came whole on the
+      // reasoning channel never gets here: the host moves it to `content` — see answerFromReasoning.)
+      // Skipped when the response is an image: that IS the content.
+      body.innerHTML = '<span class="empty-note">' + escapeHtml(t('(empty response)')) + '</span>';
     } else {
       body.innerHTML = renderMarkdown(content);
     }

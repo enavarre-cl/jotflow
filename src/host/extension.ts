@@ -19,6 +19,8 @@ import { makeBtw } from './btw';
 import { makeTtsBackend } from './ttsBackend';
 import { makeSystemPrompt, splitGlobPattern } from './systemPrompt';
 import { makeLoadModels } from './loadModels';
+import { setStreamCaptureDir } from './streamCapture';
+import { log } from './log';
 import { makeSummary } from './summary';
 import { registerLocalModels } from './localModels';
 import { estTokens } from './chatHelpers';
@@ -55,9 +57,19 @@ export function activate(context: vscode.ExtensionContext) {
   registerCompare(context); // version comparison command (Timeline / palette)
 
   initProxy(); // configures the proxy (http.proxy / env) for all requests
+  // Raw stream capture (debug): USER setting only — a repository must not be able to switch on
+  // writing chat content to disk.
+  const applyStreamCapture = (): void => {
+    const on = vscode.workspace.getConfiguration('jotflow').inspect<boolean>('debug.captureStreams')?.globalValue === true;
+    const dir = on ? path.join(context.logUri.fsPath, 'streams') : null;
+    setStreamCaptureDir(dir);
+    if (dir) log(`capture: raw model streams are being written to ${dir}`);
+  };
+  applyStreamCapture();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('http')) initProxy();
+      if (e.affectsConfiguration('jotflow.debug.captureStreams')) applyStreamCapture();
       if (e.affectsConfiguration('jotflow.language')) langChanged.fire();
     })
   );
@@ -151,6 +163,7 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
     const ttsTokenRef = { value: 0 };
     const { synthPiper, synthChatterbox, killPiper, tlog } = makeTtsBackend({ webview, piper: this.piper, chatterbox: this.chatterbox, ttsTokenRef });
     const modelContextsRef = { value: {} as Record<string, number> };
+    const modelVisionRef = { value: {} as Record<string, boolean> }; // image input, where the backend reports it
     // Cache of document parsing by version: parseDoc validates/normalises on every call and
     // getDoc is invoked many times per operation. We return a clone to avoid corrupting the cache.
     let docCache: { version: number; doc: ChatDoc } | null = null;
@@ -278,8 +291,10 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
       sysPromptTokens: estTokens(readSystemPrompt(doc).text),
       // Per-layer existence (aligned with systemPromptFiles) so the config UI can flag missing files in red.
       sysPromptMissing: (doc.systemPromptFiles ?? []).map(sysPromptLayerMissing),
+      // Tool messages are never rendered, so their images (returned by a tool) stay as refs: no
+      // point shipping those blobs to the webview on every history push.
       messages: doc.messages.map((m) =>
-        m.attachments ? { ...m, attachments: m.attachments.map(attachStore.resolve) } : m
+        m.attachments && m.role !== 'tool' ? { ...m, attachments: m.attachments.map(attachStore.resolve) } : m
       ),
     });
 
@@ -289,7 +304,7 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
       webview.postMessage({ type: 'status', info: providerInfo(doc.provider), state, detail });
     };
 
-    const loadModels = makeLoadModels({ webview, getDoc, writeDoc, sendStatus, modelContextsRef });
+    const loadModels = makeLoadModels({ webview, getDoc, writeDoc, sendStatus, modelContextsRef, modelVisionRef, isBusy: () => busyRef.value });
 
     const { ensureSummary } = makeSummary({ webview, writeDoc, abortRef });
 
@@ -298,7 +313,8 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
     // With `allowTools`, runs the agentic loop (MCP tools / native filesystem).
     const runInference = (doc: ChatDoc, context: ChatMessage[], allowTools = false) =>
       runInferenceImpl(doc, context, allowTools, {
-        webview, toolHub, modelContexts: modelContextsRef.value, resolveSystemPrompt, ensureSummary,
+        webview, toolHub, modelContexts: modelContextsRef.value, modelVision: modelVisionRef.value,
+        storeAttachments: (atts) => attachStore.store(atts), resolveSystemPrompt, ensureSummary,
         resolveAttachment: attachStore.resolve, getDoc, writeDoc, sendHistory, abortRef,
       });
 
@@ -306,7 +322,8 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
       makeChatOps({ webview, document, getDoc, writeDoc, sendHistory: () => sendHistory(), runInference, attachStore, viewType: ChatEditorProvider.viewType });
     // `/btw` side questions: read-only over the doc, own AbortController, never persisted.
     const { handleBtw, stopBtw } = makeBtw({
-      webview, getDoc, modelContexts: () => modelContextsRef.value, resolveSystemPrompt, resolveAttachment: attachStore.resolve,
+      webview, getDoc, modelContexts: () => modelContextsRef.value, modelVision: () => modelVisionRef.value,
+      resolveSystemPrompt, resolveAttachment: attachStore.resolve,
     });
     const sendHistory = (): void => {
       const doc = getDoc();

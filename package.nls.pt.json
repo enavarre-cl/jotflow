@@ -314,7 +314,7 @@
   "Text to speech": "Texto para voz",
   "The .chat file has invalid JSON: ": "O arquivo .chat tem JSON inválido: ",
   "The model probably did not fit in your GPU/RAM. Try a smaller quantization or model, or force CPU by setting the environment variable OLLAMA_NUM_GPU=0.": "Provavelmente o modelo não coube na sua GPU/RAM. Tente uma quantização ou um modelo menor, ou force a CPU definindo a variável de ambiente OLLAMA_NUM_GPU=0.",
-  "The model put the whole response in its reasoning 🧠 — turn off «Reasoning / thinking» in ⚙ to see it here.": "O modelo colocou toda a resposta no raciocínio 🧠 — desative «Raciocínio / thinking» em ⚙ para vê-la aqui.",
+  "⚠️ The response was cut off: the model reached its output limit. Raise \"Max tokens\" in the settings (🔧), or ask it to continue.": "⚠️ A resposta foi cortada: o modelo atingiu o limite de saída. Aumente \"Máx. tokens\" nas configurações (🔧) ou peça para continuar.",
   "The model returned no content. Try another model; on OpenRouter, check the key's credits/limits.": "O modelo não retornou conteúdo. Tente outro modelo; no OpenRouter, verifique os créditos/limites da chave.",
   "Jotflow tools (workspace files + MCP servers) need a trusted workspace to run.": "As ferramentas do Jotflow (arquivos do workspace + servidores MCP) precisam de um workspace confiável para executar.",
   "Manage Trust": "Gerenciar confiança",
@@ -395,6 +395,7 @@
   "No voices downloaded yet.": "Nenhuma voz baixada ainda.",
   "Model catalog temporarily unavailable. You can still chat with installed models — try the search again in a moment.": "Catálogo de modelos temporariamente indisponível. Você ainda pode conversar com os modelos instalados; tente a busca novamente em instantes.",
   "config.mcp.autoAcceptElicitations.desc": "Aceita automaticamente as **confirmações** (sim/não, sem pedir dados) dos servidores MCP, sem mostrar diálogo. Pedidos de dados (texto, opções) continuam sempre a perguntar. Ative apenas para servidores em que confia — um servidor poderia disfarçar uma ação arriscada de simples confirmação.",
+  "config.debug.captureStreams.desc": "**Depuração.** Salva cada requisição ao modelo e o stream bruto da resposta em um arquivo, exatamente como chega, para diagnosticar problemas de streaming (texto no lugar errado, respostas cortadas). Os arquivos contêm o conteúdo dos seus chats; ficam nesta máquina, na pasta de logs do Jotflow (o caminho aparece em **Output → Jotflow**), e só os 40 mais recentes são mantidos. A chave de API nunca é gravada. Desative ao terminar.",
   "config.tools.shell.desc": "Permite que o modelo execute comandos de shell no workspace (ex.: `ls`, scripts de build) com a ferramenta **`run_command`**. **Ativada por padrão**, mas é execução de código arbitrário — só corre num workspace confiável e **pede confirmação de cada comando** (a menos que ative `shellAutoApprove`). Desative para remover a ferramenta.",
   "config.tools.shellAutoApprove.desc": "Executa os comandos de `run_command` **sem** a confirmação por comando. **Perigoso** — o modelo poderia executar comandos destrutivos sem supervisão. Deixe desligado a menos que confie totalmente no modelo e no workspace. (Sem efeito se `jotflow.tools.shell` estiver desligado.)"
 }

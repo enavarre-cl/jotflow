@@ -32,7 +32,7 @@ interface OllamaStreamMessage {
   tool_calls?: { function?: { name?: string; arguments?: unknown } }[];
 }
 interface OllamaStreamChunk {
-  error?: unknown; done?: boolean; prompt_eval_count?: number; eval_count?: number;
+  error?: unknown; done?: boolean; done_reason?: string; prompt_eval_count?: number; eval_count?: number;
   message?: OllamaStreamMessage;
 }
 
@@ -119,6 +119,7 @@ export class OllamaProvider implements LLMProvider {
     let thinking = '';
     const toolCalls: { id: string; name: string; arguments: string }[] = [];
     let usage: TokenUsage | undefined;
+    let finishReason: string | undefined;
     const splitter = createThinkSplitter(
       (a) => { answer += a; cb.onDelta(a); },
       (th) => { thinking += th; cb.onReasoning?.(th); }
@@ -137,6 +138,7 @@ export class OllamaProvider implements LLMProvider {
         const err = typeof obj.error === 'string' ? obj.error : JSON.stringify(obj.error);
         throw new Error(`Ollama (stream): ${err}` + llamaCrashHint(err));
       }
+      if (obj?.done && typeof obj.done_reason === 'string') finishReason = obj.done_reason;
       if (obj?.done && (obj.prompt_eval_count || obj.eval_count)) {
         const p0 = obj.prompt_eval_count || 0;
         const c0 = obj.eval_count || 0;
@@ -164,6 +166,6 @@ export class OllamaProvider implements LLMProvider {
     }, cb.signal);
     splitter.flush();
 
-    return { answer, thinking, usage, toolCalls: toolCalls.length ? toolCalls : undefined };
+    return { answer, thinking, usage, finishReason, toolCalls: toolCalls.length ? toolCalls : undefined };
   }
 }

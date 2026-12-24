@@ -1,5 +1,6 @@
 import { httpFetch } from '../http';
 import { formatHttpError } from './httpError';
+import { openCapture } from '../streamCapture';
 
 /** Time to wait for response HEADERS before giving up. The streamed body afterwards is unbounded. */
 const HEADERS_TIMEOUT_MS = 60_000;
@@ -37,10 +38,20 @@ export async function postStream(
   name: string,
   hint?: (detail: string) => string,
 ): Promise<ReadableStreamDefaultReader<Uint8Array>> {
-  const res = await fetchWithHeadersTimeout(url, init, HEADERS_TIMEOUT_MS);
+  const capture = openCapture(name, url, init.body); // debug aid, off by default (streamCapture.ts)
+  let res: Response;
+  try {
+    res = await fetchWithHeadersTimeout(url, init, HEADERS_TIMEOUT_MS);
+  } catch (e) {
+    capture?.fail(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+  capture?.status(res.status, res.headers.get('content-type') ?? '?');
   if (!res.ok || !res.body) {
     const detail = await res.text().catch(() => '');
+    capture?.fail(detail.slice(0, 4000));
     throw new Error(formatHttpError(name, res.status, res.statusText, detail) + (hint ? hint(detail) : ''));
   }
-  return res.body.getReader();
+  const reader = res.body.getReader();
+  return capture ? capture.wrap(reader) : reader;
 }

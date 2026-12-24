@@ -4,7 +4,8 @@ import assert from 'node:assert';
 import { runInference } from '../inference';
 import type { InferenceDeps } from '../inference';
 import { defaultDoc, ChatDoc } from '../chatDocument';
-import type { ChatMessage, ChatResult, StreamCallbacks, LLMProvider } from '../providers/types';
+import type { Attachment, ChatMessage, ChatResult, StreamCallbacks, LLMProvider } from '../providers/types';
+import type { ToolReturn } from '../toolImages';
 import type { ToolHub } from '../tools';
 import * as vscode from 'vscode';
 import type { Webview } from 'vscode';
@@ -46,12 +47,14 @@ function fakeProvider(steps: ChatStep[]) {
 interface DepsOpts {
   doc: ChatDoc;
   steps: ChatStep[];
-  toolOut?: (name: string) => string;
+  toolOut?: (name: string) => ToolReturn;
+  modelVision?: Record<string, boolean>;
   abortRef?: { current: AbortController | undefined };
 }
 function makeDeps(opts: DepsOpts) {
   const messages: Msg[] = [];
   const wrote: ChatDoc[] = [];
+  const stored: Attachment[] = []; // what the turn persisted to the (fake) .attach sidecar
   const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
   const { provider, calls } = fakeProvider(opts.steps);
   const abortRef = opts.abortRef ?? { current: undefined as AbortController | undefined };
@@ -65,6 +68,8 @@ function makeDeps(opts: DepsOpts) {
     webview: { postMessage: (m: Msg) => { messages.push(m); return Promise.resolve(true); } } as unknown as Webview,
     toolHub: toolHub as unknown as ToolHub,
     modelContexts: {},
+    modelVision: opts.modelVision ?? {},
+    storeAttachments: async (atts) => { stored.push(...atts); return atts.map((a, i) => ({ kind: a.kind, name: a.name, mime: a.mime, ref: `ref${stored.length - atts.length + i}` })); },
     resolveSystemPrompt: () => 'You are helpful.',
     ensureSummary: async () => '',
     resolveAttachment: (a) => a,
@@ -74,7 +79,7 @@ function makeDeps(opts: DepsOpts) {
     abortRef,
     buildProvider: () => provider,
   };
-  return { deps, messages, wrote, toolCalls, providerCalls: calls, abortRef };
+  return { deps, messages, wrote, stored, toolCalls, providerCalls: calls, abortRef };
 }
 
 const of = (msgs: Msg[], type: string): Msg[] => msgs.filter((m) => m.type === type);
@@ -326,4 +331,127 @@ test('the guard can be switched off (jotflow.stopOnRepetition = false)', async (
   } finally {
     ws.getConfiguration = orig;
   }
+});
+
+// ── Images returned by tools ────────────────────────────────────────────────────────────────────
+const IMG = { mime: 'image/webp', data: 'UklGRg==', name: 'cat.webp' };
+const callsImage: ChatStep = () => ({ answer: '', thinking: '', toolCalls: [{ id: 'c1', name: 'fs_read', arguments: '{"path":"cat.webp"}' }] });
+const describes: ChatStep = () => ({ answer: 'A cat.', thinking: '' });
+
+test('an image returned by a tool reaches the model as an image and is persisted as an .attach ref', async () => {
+  const doc = mkDoc({ tools: true });
+  const { deps, stored, providerCalls } = makeDeps({ doc, steps: [callsImage, describes], toolOut: () => ({ text: 'Image: cat.webp', images: [IMG] }) });
+
+  const r = await runInference(doc, user('what is in cat.webp?'), true, deps);
+
+  assert.equal(r.answer, 'A cat.');
+  // What the model saw on its second call: tool result (text only), then the image in a user message.
+  const wire = providerCalls[1].messages;
+  assert.deepEqual(wire.slice(-3).map((m) => m.role), ['assistant', 'tool', 'user']);
+  assert.equal(wire[wire.length - 2].attachments, undefined);
+  assert.deepEqual(wire[wire.length - 1].attachments, [{ kind: 'image', name: 'cat.webp', mime: 'image/webp', data: 'UklGRg==' }]);
+  // What was saved: the blob once, and the tool message holding only its ref.
+  assert.equal(stored.length, 1);
+  const saved = doc.messages.find((m) => m.role === 'tool');
+  assert.deepEqual(saved?.attachments, [{ kind: 'image', name: 'cat.webp', mime: 'image/webp', ref: 'ref0' }]);
+});
+
+test('a tool image from an earlier turn is delivered again when the history is replayed', async () => {
+  const doc = mkDoc({ tools: true });
+  const history: ChatMessage[] = [
+    { role: 'user', content: 'what is in cat.webp?' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'fs_read', arguments: '{}' }] },
+    { role: 'tool', content: 'Image: cat.webp', toolCallId: 'c1', toolName: 'fs_read', attachments: [{ kind: 'image', name: 'cat.webp', mime: 'image/webp', data: 'UklGRg==' }] },
+    { role: 'assistant', content: 'A cat.' },
+    { role: 'user', content: 'what colour?' },
+  ];
+  const { deps, providerCalls } = makeDeps({ doc, steps: [() => ({ answer: 'Grey.', thinking: '' })] });
+
+  await runInference(doc, history, true, deps);
+
+  const wire = providerCalls[0].messages;
+  assert.deepEqual(wire.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'user', 'assistant', 'user']);
+  assert.equal(wire[3].attachments, undefined);
+  assert.equal(wire[4].attachments?.[0].name, 'cat.webp');
+});
+
+test('a model known to have no image input gets a note, and nothing is stored or sent as an image', async () => {
+  const doc = mkDoc({ tools: true });
+  const { deps, stored, providerCalls, messages } = makeDeps({
+    doc, steps: [callsImage, () => ({ answer: 'I cannot see images.', thinking: '' })],
+    toolOut: () => ({ text: 'Image: cat.webp', images: [IMG] }), modelVision: { m: false },
+  });
+
+  await runInference(doc, user('what is in cat.webp?'), true, deps);
+
+  assert.equal(stored.length, 0);
+  const wire = providerCalls[1].messages;
+  assert.ok(wire.every((m) => !m.attachments));
+  assert.match(wire[wire.length - 1].content, /NOT shown to you/);
+  assert.match(String(of(messages, 'toolResult')[0].content), /NOT shown to you/); // the Tools panel says so too
+  assert.equal(doc.messages.find((m) => m.role === 'tool')?.attachments, undefined);
+});
+
+// ── A reply that arrives whole on the reasoning channel ─────────────────────────────────────────
+test('a reply that came only as reasoning becomes the answer (no empty bubble)', async () => {
+  const doc = mkDoc();
+  const { deps } = makeDeps({ doc, steps: [(cb) => { cb.onReasoning?.('Listo. ¿Sigo?'); return { answer: '', thinking: 'Listo. ¿Sigo?' }; }] });
+  const r = await runInference(doc, user('dale'), false, deps);
+  assert.equal(r.answer, 'Listo. ¿Sigo?');
+  assert.equal(r.thinking, '');
+});
+
+test('reasoning stays reasoning when there is an answer, and on a tool-call step', async () => {
+  const doc = mkDoc({ tools: true });
+  const { deps } = makeDeps({
+    doc,
+    steps: [
+      () => ({ answer: '', thinking: 'I should read the file.', toolCalls: [{ id: 'c1', name: 'fs_read', arguments: '{}' }] }),
+      () => ({ answer: 'Done.', thinking: 'All good.' }),
+    ],
+  });
+  const r = await runInference(doc, user('go'), true, deps);
+  assert.deepEqual([r.answer, r.thinking], ['Done.', 'All good.']);
+  const step = doc.messages.find((m) => m.toolCalls?.length);
+  assert.deepEqual([step?.content, step?.thinking], ['', 'I should read the file.'], 'the tool step keeps its reasoning as reasoning');
+});
+
+test("a reply cut by the model's output limit says so", async () => {
+  const doc = mkDoc();
+  const { deps, messages } = makeDeps({ doc, steps: [() => ({ answer: 'Half an ans', thinking: '', finishReason: 'length' })] });
+  await runInference(doc, user('hi'), false, deps);
+  assert.match(String(of(messages, 'error')[0]?.message), /cut off/);
+  const fine = makeDeps({ doc: mkDoc(), steps: [() => ({ answer: 'ok', thinking: '', finishReason: 'stop' })] });
+  await runInference(fine.deps.getDoc()!, user('hi'), false, fine.deps);
+  assert.equal(of(fine.messages, 'error').length, 0);
+});
+
+test('a tool call the backend sent as text is run instead of ending the turn as the reply', async () => {
+  // Exactly what a capture showed: Gemma's own markup on the reasoning field, no tool_calls, finish=stop.
+  const leaked = '<|tool_call>call:fs_read{path:<|"|>pics/104.webp<|"|>}<tool_call|>';
+  const doc = mkDoc({ tools: true });
+  const { deps, toolCalls, providerCalls: calls } = makeDeps({
+    doc,
+    steps: [
+      (cb) => { cb.onReasoning?.(leaked); return { answer: '', thinking: leaked, finishReason: 'stop' }; },
+      () => ({ answer: 'Listo.', thinking: '' }),
+    ],
+  });
+  const r = await runInference(doc, user('dale'), true, deps);
+  assert.deepEqual(toolCalls, [{ name: 'fs_read', args: { path: 'pics/104.webp' } }], 'the tool really ran');
+  assert.equal(r.answer, 'Listo.');
+  const step = doc.messages.find((m) => m.toolCalls?.length);
+  assert.deepEqual([step?.content, step?.thinking, step?.toolCalls?.[0].name], ['', undefined, 'fs_read'], 'the markup is not kept as text');
+  const sent = calls[1].messages;
+  assert.deepEqual(sent.slice(-2).map((m) => m.role), ['assistant', 'tool'], 'the next request carries the call and its result');
+  assert.equal(sent[sent.length - 1].toolCallId, sent[sent.length - 2].toolCalls?.[0].id);
+});
+
+test('markup for a tool that was not offered stays as text', async () => {
+  const leaked = '<|tool_call>call:rm_rf{path:<|"|>/<|"|>}<tool_call|>';
+  const doc = mkDoc({ tools: true });
+  const { deps, toolCalls } = makeDeps({ doc, steps: [() => ({ answer: leaked, thinking: '' })] });
+  const r = await runInference(doc, user('dale'), true, deps);
+  assert.equal(toolCalls.length, 0);
+  assert.equal(r.answer, leaked);
 });

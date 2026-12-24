@@ -1,4 +1,5 @@
 import { Attachment, ChatMessage, ChatVariant, GenerationParams, ProviderId, TokenUsage, isProviderId } from './providers';
+import { answerFromReasoning } from './chatHelpers';
 
 // ── Raw shapes as they appear in a loaded .chat file, before validation. Every field is `unknown`
 // because nothing about a hand-editable JSON file is guaranteed until each branch below narrows it;
@@ -348,6 +349,7 @@ export function parseDoc(text: string, defaults: ChatDefaults): ChatDoc {
                   }
                   const vatts = parseAttachments(v.attachments);
                   if (vatts.length) o.attachments = vatts;
+                  answerFromReasoning(o);
                   return o;
                 });
               if (variants.length > 1) {
@@ -356,6 +358,8 @@ export function parseDoc(text: string, defaults: ChatDefaults): ChatDoc {
                   ? m.active : variants.length - 1;
               }
             }
+            // A reply saved with its whole text in the reasoning field (see answerFromReasoning).
+            if (msg.role === 'assistant' && !msg.toolCalls?.length) answerFromReasoning(msg);
             return msg;
           })
       : [],

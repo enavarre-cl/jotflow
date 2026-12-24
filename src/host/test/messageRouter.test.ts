@@ -107,6 +107,73 @@ test("'setConfig' while busy lets ONLY a ui-only patch through (mid-stream panel
   assert.ok(!had(heavy.calls, 'applyPatch')); // a heavier patch is dropped while busy
 });
 
+// The view blanks its model list ("Loading…") whenever it sends a backend. These four cover the ways
+// that list used to stay blank for good.
+const realPatch = (d: ChatDoc, p: { provider?: string; title?: string }): void => {
+  if (p.provider) d.provider = p.provider as ChatDoc['provider'];
+  if (p.title) d.title = p.title;
+};
+
+test("'setConfig': a slow model listing does not hold up the next backend change", async () => {
+  const { ctx } = makeCtx(); // doc starts on 'ollama'
+  const doc = ctx.getDoc()!;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const listed: string[] = [];
+  ctx.applyPatch = realPatch;
+  ctx.loadModels = async () => { listed.push(doc.provider); if (listed.length === 1) await gate; }; // 1st listing hangs
+
+  const first = route({ type: 'setConfig', patch: { provider: 'openrouter' } }, ctx);
+  await new Promise((r) => setImmediate(r)); // let it reach the slow listing
+  assert.equal(ctx.busyRef.value, false, 'the lock is not held while listing');
+  await route({ type: 'setConfig', patch: { provider: 'ollama' } }, ctx); // applied at once
+  assert.equal(doc.provider, 'ollama');
+  assert.deepEqual(listed, ['openrouter', 'ollama'], 'the backend the user ended on is listed without waiting');
+  release();
+  await first;
+});
+
+test("'setConfig' arriving while another one is being written is queued, not dropped", async () => {
+  const { ctx } = makeCtx();
+  const doc = ctx.getDoc()!;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const listed: string[] = [];
+  ctx.applyPatch = realPatch;
+  ctx.writeDoc = async () => { await gate; };
+  ctx.loadModels = async () => { listed.push(doc.provider); };
+
+  const first = route({ type: 'setConfig', patch: { provider: 'openrouter' } }, ctx);
+  assert.equal(ctx.busyRef.value, true);
+  await route({ type: 'setConfig', patch: { provider: 'ollama' } }, ctx); // queued: returns at once
+  await route({ type: 'setConfig', patch: { title: 'T' } }, ctx);
+  assert.equal(doc.provider, 'openrouter', 'nothing is applied under the running handler');
+  release();
+  await first;
+  assert.equal(doc.provider, 'ollama');
+  assert.equal(doc.title, 'T');
+  assert.deepEqual(listed, ['ollama'], 'one listing, for the final backend');
+  assert.equal(ctx.busyRef.value, false);
+});
+
+test("'setConfig' with the backend the host is already on still lists its models", async () => {
+  // View and host had drifted apart: the view shows another backend, the user picks the host's one.
+  const { ctx, calls } = makeCtx();
+  ctx.applyPatch = realPatch;
+  await route({ type: 'setConfig', patch: { provider: 'ollama' } }, ctx); // doc is already on 'ollama'
+  assert.ok(had(calls, 'loadModels'));
+  const other = makeCtx();
+  await route({ type: 'setConfig', patch: { title: 'no backend in the patch' } }, other.ctx);
+  assert.ok(!had(other.calls, 'loadModels'));
+});
+
+test("'setConfig' with a backend, dropped mid-turn, still answers with the models in effect", async () => {
+  const { ctx, calls } = makeCtx({ busy: true }); // an inference holds the lock
+  await route({ type: 'setConfig', patch: { provider: 'openrouter' } }, ctx);
+  assert.ok(!had(calls, 'applyPatch'), 'the change itself is not applied mid-turn');
+  assert.ok(had(calls, 'loadModels'), 'but the view gets its list (and its selector) back');
+});
+
 test("'refreshModels' reloads models", async () => {
   const { ctx, calls } = makeCtx();
   await route({ type: 'refreshModels' }, ctx);

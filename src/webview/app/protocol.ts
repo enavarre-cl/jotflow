@@ -76,9 +76,15 @@ export function handleMessage(msg) {
       renderStatus(msg.info, msg.state, msg.detail);
       break;
     case 'models': {
-      // Ignore responses from a backend that is no longer active.
+      // The host owns the backend choice and only sends the list of the one in effect (a superseded
+      // listing is dropped there). If the view drifted from it — a change it sent was not applied —
+      // snap back, instead of ignoring the list and sitting on "Loading…".
       const doc = getDoc();
-      if (msg.provider && doc && msg.provider !== doc.provider) break;
+      if (msg.provider && doc && msg.provider !== doc.provider) {
+        doc.provider = msg.provider;
+        providerSelect.value = msg.provider;
+        renderConfig();
+      }
       renderModels(msg.models, msg.current, msg.error);
       break;
     }

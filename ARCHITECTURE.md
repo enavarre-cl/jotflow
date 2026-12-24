@@ -137,7 +137,8 @@ graph LR
 `providers/multimodal.ts`, `providers/loopGuard.ts` (runaway-repetition detector), `net.ts`, `audio.ts`,
 `download.ts`, `circuitBreaker.ts`, `fsRead.ts`
 (`decodeUtf8Window`), `shellTool.ts` (`capOutput`), `mcpElicit.ts` (`isConfirmation`), `mcp.ts`
-(`computeRoots`), `tools.ts` (`applyTextEdit`). The HTML-scraping parsers in
+(`computeRoots`), `tools.ts` (`applyTextEdit`), `toolImages.ts` (`sniffImageMime`, `expandToolImages`,
+`mcpContentToOutput`), `textToolCalls.ts` (`extractTextToolCalls`). The HTML-scraping parsers in
 `ollama/library.ts` (search / tags / cloud / README) are pure and unit-tested too; only its fetch
 wrappers touch the network.
 
@@ -287,6 +288,21 @@ provider's function-calling.
   are namespaced `server__tool`. It also answers two **server→client** requests: `roots/list`
   (advertises the trusted workspace folders) and `elicitation/create` (`mcpElicit.ts` — the server asks
   the user for input, rendered as an in-chat card via the `uiPrompt` host↔webview bridge).
+- **Tool calls sent as text** (`textToolCalls.ts`): a backend sometimes passes a model's own
+  tool-call markup through as plain text — in the answer or in the reasoning — with
+  `finish_reason: stop` and no `tool_calls` (seen with Gemma 4 via OpenRouter). After each model
+  call `adoptTextToolCalls` turns that markup (Gemma `<|tool_call>call:NAME{…}<tool_call|>`,
+  Hermes/Qwen `<tool_call>{json}</tool_call>`) back into calls, so the loop runs them instead of
+  ending the turn with the markup as the reply. Only tools that were offered and arguments that
+  parse completely are adopted; anything else stays as text.
+- **Images from tools** (`toolImages.ts`): a tool returns a string or `{ text, images }`. `fs_read`
+  (file sniffed by magic bytes, not by extension), `web_fetch` (`webFetchTool.ts`, image
+  content-type) and MCP `image` blocks return JPEG/PNG/WebP/GIF up to 8 MB. The image is stored in
+  the `.attach` sidecar as an attachment of the `tool` message. A tool result is text-only on the
+  wire of both backends, so `expandToolImages` strips those attachments and appends one `user`
+  message carrying them after each run of tool results — on the live turn and on every history
+  replay. A model whose backend reports no image input (`ModelInfo.vision === false`, OpenRouter)
+  gets a note in the tool result instead; unknown (Ollama) is assumed able.
 
 ```mermaid
 graph TD

@@ -240,3 +240,23 @@ test('a .chat naming a removed backend (openai/gemini/anthropic) falls back to t
   const doc = parseDoc(JSON.stringify({ version: 2, provider: 'anthropic', model: 'm', messages: [{ role: 'user', content: 'hi' }] }), DEFAULTS);
   assert.equal(doc.messages.length, 1);
 });
+
+test('parseDoc: a reply saved with its whole text in the reasoning field is read as the answer', () => {
+  const d = parseDoc(JSON.stringify({
+    version: 2, provider: 'openrouter', model: 'm',
+    messages: [
+      { role: 'user', content: 'dale' },
+      { role: 'assistant', content: '', thinking: 'thinking about tools', toolCalls: [{ id: 'c1', name: 'fs_read', arguments: '{}' }] },
+      { role: 'tool', content: 'ok', toolCallId: 'c1', toolName: 'fs_read' },
+      { role: 'assistant', content: '', thinking: 'Lote listo. ¿Sigo?' },
+      { role: 'assistant', content: 'A real answer', thinking: 'real reasoning' },
+      { role: 'assistant', content: '', thinking: 'v2 text', variants: [{ content: 'v1', thinking: 'r1' }, { content: '', thinking: 'v2 text' }], active: 1 },
+    ],
+  }), { provider: 'ollama', temperature: 0.7, maxTokens: 2048 });
+  const m = d.messages;
+  assert.deepEqual([m[1].content, m[1].thinking], ['', 'thinking about tools'], 'a tool-call step is left alone');
+  assert.deepEqual([m[3].content, m[3].thinking], ['Lote listo. ¿Sigo?', undefined]);
+  assert.deepEqual([m[4].content, m[4].thinking], ['A real answer', 'real reasoning']);
+  assert.deepEqual([m[5].content, m[5].thinking], ['v2 text', undefined]);
+  assert.deepEqual(m[5].variants?.map((v) => [v.content, v.thinking]), [['v1', 'r1'], ['v2 text', undefined]]);
+});

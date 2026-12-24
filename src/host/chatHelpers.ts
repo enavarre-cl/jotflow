@@ -31,6 +31,18 @@ export function applyVariantToMessage(m: ChatMessage, v: ChatVariant): void {
   if (v.attachments) m.attachments = v.attachments; else delete m.attachments;
 }
 
+/**
+ * Some backends route a model's WHOLE reply to the reasoning channel (the model never closed its
+ * thinking block), leaving the answer empty. With nothing else to show, the reasoning IS the reply:
+ * move it to `content`, in place. Applies to a final assistant message or one of its variants — not
+ * to a tool-call step (whose empty content is normal) nor to an image reply.
+ */
+export function answerFromReasoning(m: { content: string; thinking?: string; attachments?: unknown[] }): void {
+  if (m.content.trim() || !m.thinking?.trim() || m.attachments?.length) return;
+  m.content = m.thinking;
+  delete m.thinking;
+}
+
 /** Approximate token cost of a message, including attachments (ref-only ones use their stored size). */
 export function msgTokens(m: ChatMessage): number {
   let t = estTokens(m.content) + 4;

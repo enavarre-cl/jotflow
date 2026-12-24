@@ -4,7 +4,10 @@ import { ChatDoc, repairTrailingToolChain, resolveGenerationParams } from './cha
 import { buildProvider, ProviderId } from './providers';
 import { LoopGuard, LoopHit } from './providers/loopGuard';
 import { ToolHub } from './tools';
-import { estTokens, msgTokens, addUsage, errMsg } from './chatHelpers';
+import { ToolImage, normalizeToolReturn, expandToolImages, NO_VISION_NOTE } from './toolImages';
+import { adoptTextToolCalls } from './textToolCalls';
+import { log } from './log';
+import { estTokens, msgTokens, addUsage, errMsg, answerFromReasoning } from './chatHelpers';
 import { tr } from './i18n';
 
 /** Streamed channels watched by the loop guard (each with its own detector). */
@@ -16,11 +19,18 @@ export const LOOP_NOTICE: Record<LoopChannel, string> = {
   tool: '⚠️ Response stopped: the model got stuck repeating itself in a tool call.',
 };
 
+/** Shown when the backend reports that the model stopped because it ran out of output tokens. */
+export const CUT_NOTICE = '⚠️ The response was cut off: the model reached its output limit. Raise "Max tokens" in the settings (🔧), or ask it to continue.';
+
 /** Explicit dependencies for runInference — narrow, typed, no globals. */
 export interface InferenceDeps {
   webview: vscode.Webview;
   toolHub: ToolHub;
   modelContexts: Record<string, number>;
+  /** Image input per model id, ONLY where the backend reports it (absent = unknown → assumed able). */
+  modelVision: Record<string, boolean>;
+  /** Persists inline-data attachments to the `.attach` sidecar, returning their `{…,ref}` form. */
+  storeAttachments: (atts: Attachment[]) => Promise<Attachment[]>;
   resolveSystemPrompt: (doc: ChatDoc) => string;
   ensureSummary: (doc: ChatDoc, history: ChatMessage[], upTo: number) => Promise<string>;
   resolveAttachment: (a: Attachment) => Attachment;
@@ -63,6 +73,8 @@ export async function runInference(
   doc: ChatDoc, context: ChatMessage[], allowTools: boolean, deps: InferenceDeps
 ): Promise<{ answer: string; thinking: string; failed: boolean; usage?: TokenUsage; images: { mime: string; data: string }[]; usedTools: boolean }> {
   const { webview, toolHub, modelContexts, resolveSystemPrompt, ensureSummary, resolveAttachment, getDoc, writeDoc, sendHistory, abortRef } = deps;
+      // Can this model look at an image a tool returns? Only a KNOWN "no" withholds it (see toolImages).
+      const canSee = deps.modelVision[doc.model] !== false;
       const buildLLM = deps.buildProvider ?? buildProvider; // seam: tests inject a fake provider
       // Copy + drop any trailing unfinished tool exchange (crash/reload recovery) so we never replay
       // an assistant tool_call without its tool reply → provider 400. On a normal send this is a no-op.
@@ -139,7 +151,9 @@ export async function runInference(
       if (summaryText) {
         wire.push({ role: 'system', content: `Summary of the previous conversation (compacted context):\n${summaryText}` });
       }
-      wire.push(...history.map((m) => toWireMessage(m, resolveAttachment)));
+      // Role/content/media per message; images that tools returned earlier are re-delivered in a
+      // `user` message after their tool results (a tool message itself is text-only on the wire).
+      wire.push(...expandToolImages(history.map((m) => toWireMessage(m, resolveAttachment)), canSee));
 
       const params = resolveGenerationParams(doc.params);
       if (allowTools && doc.params.tools) {
@@ -240,9 +254,23 @@ export async function runInference(
           break;
         }
         if (failed) break;
+        // A tool call the backend passed along as text instead of as a structured call (it would
+        // otherwise end the turn with the markup as the reply): run it like any other.
+        const adopted = adoptTextToolCalls(res, params.tools, id);
+        if (adopted) log(`chat: ${doc.model} sent ${adopted} tool call(s) as text (the backend did not convert them): running them`);
         answer = res.answer;
         thinking = res.thinking;
-        if (!res.toolCalls || !res.toolCalls.length) break;
+        // Diagnostics only (sizes, never content): which channel the model's output arrived on.
+        log(`chat: ${doc.model} finish=${res.finishReason ?? '?'} answer=${answer.length} reasoning=${thinking.length} tools=${res.toolCalls?.length ?? 0}${res.diag ? ' | ' + res.diag : ''}`);
+        if (!res.toolCalls || !res.toolCalls.length) {
+          // The whole reply came on the reasoning channel: it is the answer (see answerFromReasoning).
+          const out = { content: answer, thinking, attachments: res.images };
+          answerFromReasoning(out);
+          answer = out.content;
+          thinking = out.thinking ?? '';
+          if (res.finishReason === 'length') webview.postMessage({ type: 'error', message: tr(CUT_NOTICE) });
+          break;
+        }
 
         // The model requested tools: persist the call, execute, and feed back.
         usedTools = true;
@@ -255,31 +283,45 @@ export async function runInference(
         // Run the requested tools CONCURRENTLY: the model asked for them in a single turn without
         // seeing intermediate results, so they're independent and can't rely on intra-turn ordering.
         // Results are collected in request order to keep tool_result ↔ tool_call pairing intact.
-        const toolResults = await Promise.all(res.toolCalls.map(async (tc): Promise<{ tc: typeof tc; out: string }> => {
+        const toolResults = await Promise.all(res.toolCalls.map(async (tc): Promise<{ tc: typeof tc; out: string; images: ToolImage[] }> => {
           let args: Record<string, unknown> = {};
           let parseError = false;
           try { args = JSON.parse(tc.arguments || '{}'); } catch { parseError = true; }
           webview.postMessage({ type: 'toolCall', name: tc.name, args: tc.arguments || '' });
           let out: string;
+          let images: ToolImage[] = [];
           if (parseError) {
             // Tell the model its arguments were invalid JSON so it can retry, instead of silently
             // running the tool with {} (which masks the real problem).
             out = `Error: tool arguments were not valid JSON: ${(tc.arguments || '').slice(0, 200)}`;
           } else {
             try {
-              out = await toolHub.call(tc.name, args, ac.signal); // Stop cancels in-flight tools too
+              ({ text: out, images } = normalizeToolReturn(await toolHub.call(tc.name, args, ac.signal))); // Stop cancels in-flight tools too
             } catch (e) {
               out = 'Error: ' + (errMsg(e));
             }
           }
+          // A model known to lack image input never gets the image (the backend would reject the
+          // request, now and on every later turn): the tool result says so instead.
+          if (images.length && !canSee) { images = []; out += NO_VISION_NOTE; }
           webview.postMessage({ type: 'toolResult', name: tc.name, content: out });
-          return { tc, out };
+          return { tc, out, images };
         }));
-        for (const { tc, out } of toolResults) {
+        // Images a tool returned ride as attachments of its tool message: inline on this turn's wire,
+        // as `.attach` refs in the doc. `expandToolImages` then hands them to the model in a `user`
+        // message after the whole batch (tool results must stay contiguous).
+        const batch: ChatMessage[] = [];
+        for (const { tc, out, images } of toolResults) {
           const toolMsg: ChatMessage = { role: 'tool', content: out, toolCallId: tc.id, toolName: tc.name };
-          wire.push(toolMsg);
+          const wireMsg: ChatMessage = { ...toolMsg };
+          if (images.length) {
+            wireMsg.attachments = images.map((im): Attachment => ({ kind: 'image', name: im.name, mime: im.mime, data: im.data }));
+            if (fresh) toolMsg.attachments = await deps.storeAttachments(wireMsg.attachments);
+          }
+          batch.push(wireMsg);
           fresh?.messages.push(toolMsg);
         }
+        wire.push(...expandToolImages(batch, canSee));
         if (ac.signal.aborted) aborted = true; // a Stop during the concurrent batch cancels the turn
         // If the turn was aborted mid tool-loop, drop the dangling assistant(toolCalls) + any partial
         // tool replies before persisting: the model never produced its answer, so writing that chain

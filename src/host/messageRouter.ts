@@ -7,6 +7,7 @@ import { ChatMessage, Attachment } from './providers/types';
 import { ChatPatch } from './applyPatch';
 import { tr } from './i18n';
 import { errMsg } from './chatHelpers';
+import { log } from './log';
 import { FindOpts } from './findReplace';
 import { SPELL_LANGS, SpellLang, SpellWordsStore } from './spellWords';
 import { routeSysPrompt } from './messageRouterSysPrompt';
@@ -97,6 +98,12 @@ export interface RouterCtx {
   /** Persists inline-data attachments to the `.attach` sidecar, returning their `{…,ref}` form. */
   storeAttachments: (atts: Attachment[]) => Promise<Attachment[]>;
 }
+
+// `setConfig` holds the editor's lock while it writes the doc (and, rarely, shows the Trust dialog).
+// A config change arriving meanwhile used to be DROPPED: the view already showed the new backend, the
+// host stayed on the old one, and the model list hung on "Loading…" for good. Such patches are now
+// queued (keyed by the editor's `busyRef`) and applied in order by the handler that holds the lock.
+const configQueues = new WeakMap<object, ChatPatch[]>();
 
 /** Routes one webview→host message. */
 export async function routeMessage(msg: WebviewMessage, ctx: RouterCtx): Promise<void> {
@@ -208,26 +215,39 @@ export async function routeMessage(msg: WebviewMessage, ctx: RouterCtx): Promise
           break;
         case 'setConfig': {
           if (ctx.busyRef.value) {
+            // Another setConfig holds the lock (see configQueues): it applies this one when it is done.
+            const queue = configQueues.get(ctx.busyRef);
+            if (queue) { queue.push(msg.patch ?? {}); break; }
             // A panel-visibility toggle (ui-only patch) is safe to apply mid-inference: it touches no
             // field the in-flight request reads, and the turn's completing writeDoc persists it. Any
             // heavier patch is still dropped while busy, to avoid racing the inference's doc writes.
             const busyDoc = ctx.getDoc();
             const p = msg.patch;
-            if (busyDoc && p && p.ui && Object.keys(p).length === 1) ctx.applyPatch(busyDoc, { ui: p.ui });
+            if (busyDoc && p && p.ui && Object.keys(p).length === 1) { ctx.applyPatch(busyDoc, { ui: p.ui }); break; }
+            log(`config: change dropped mid-turn (${Object.keys(p ?? {}).join(', ')})`);
+            // The view blanked its model list for the backend it asked for: list the one still in
+            // effect, which also snaps the view's selector back to it.
+            if (p?.provider !== undefined) await ctx.loadModels();
             break;
           }
-          // Acquire the lock for the whole handler: it awaits writeDoc, loadModels and (on the
-          // tools-on edge) a Trust dialog that can sit open for seconds — without holding busyRef a
-          // concurrent `send` could start an inference that writes the doc underneath us.
+          // Acquire the lock while the doc is written and (on the tools-on edge) a Trust dialog sits
+          // open — without holding busyRef a concurrent `send` could start an inference that writes
+          // the doc underneath us.
           ctx.busyRef.value = true;
+          const queued: ChatPatch[] = [];
+          configQueues.set(ctx.busyRef, queued);
+          let listModels = false;
           try {
-            const doc = ctx.getDoc();
-            if (doc) {
-              const before = doc.provider;
+            for (let patch: ChatPatch | undefined = msg.patch ?? {}; patch; patch = queued.shift()) {
+              const doc = ctx.getDoc();
+              if (!doc) continue;
               const toolsBefore = doc.params.tools;
-              ctx.applyPatch(doc, msg.patch ?? {});
+              ctx.applyPatch(doc, patch);
               await ctx.writeDoc(doc);
-              if (doc.provider !== before) await ctx.loadModels();
+              // The view blanks its model list ("Loading…") whenever it sends a backend, so it is
+              // ALWAYS owed a listing — also when the host was already on that backend (the two had
+              // drifted apart), which used to leave the list on "Loading…".
+              if (patch.provider !== undefined) listModels = true;
               // Tools just turned ON in an untrusted workspace: nudge the user to grant Workspace Trust
               // now (up front) so filesystem tools / MCP servers won't fail mid-turn. Only on the
               // off→on edge, so it never nags on unrelated config changes.
@@ -240,7 +260,10 @@ export async function routeMessage(msg: WebviewMessage, ctx: RouterCtx): Promise
                 if (pick === manage) await vscode.commands.executeCommand('workbench.trust.manage');
               }
             }
-          } finally { ctx.busyRef.value = false; }
+          } finally { configQueues.delete(ctx.busyRef); ctx.busyRef.value = false; }
+          // Outside the lock: a slow or unreachable backend must not hold up the next config change
+          // (loadModels is latest-wins, so a superseded listing is simply dropped).
+          if (listModels) await ctx.loadModels();
           break;
         }
         case 'deleteMessage':

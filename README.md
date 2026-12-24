@@ -135,6 +135,10 @@ With **Tools** on (⚙, available on every backend), the model can call tools in
   escape) and never touch `.git/`, `.vscode/` or the MCP configs. `temp_dir` returns a private
   **scratch directory outside the workspace** (`/tmp/jotflow-…`) for throwaway files that must not
   touch the project — bounded to that dir only, and cleaned up on close.
+- **Tools can return images.** `fs_read` on a JPEG, PNG, WebP or GIF, `web_fetch` on an image URL,
+  and MCP tools that return an image hand the picture to the model, so it can look at it (up to
+  8 MB per image). The model must accept image input; if OpenRouter lists it as text-only, the tool
+  result says the image could not be shown instead of failing the request.
 - **Shell** (`run_command`, **on by default**): runs a shell command in the workspace root. It's
   arbitrary code execution, so it only runs in a **trusted workspace** and shows a **confirmation
   card for each command** (skip with `jotflow.tools.shellAutoApprove`, or remove the tool with
@@ -186,6 +190,7 @@ Settings under `Settings → Jotflow`:
 | `jotflow.stopOnRepetition` | `true` | Cut a response once the model gets stuck repeating itself (answer, thinking or tool call); the text before the loop is kept |
 | `jotflow.tools.maxIterations` | `8` | Max agentic tool-loop rounds per turn (`0` = unlimited) |
 | `jotflow.tools.maxReadBytes` | `100000` | Max bytes returned by the native `fs_read` tool (`0` = unlimited) |
+| `jotflow.debug.captureStreams` | `false` | Debugging: save each model request and the raw stream of its response to a local file (see **Output → Jotflow** for the folder). Contains chat content; never the API key |
 | `jotflow.mcp.autoAcceptElicitations` | `false` | Auto-accept **confirmation** prompts from MCP servers (yes/no) without a dialog; data requests still ask |
 | `jotflow.tools.shell` | `true` | The `run_command` shell tool (**arbitrary code execution**; trusted workspace + per-command confirmation card) |
 | `jotflow.tools.shellAutoApprove` | `false` | Run `run_command` commands **without** the confirmation dialog (**dangerous**) |
@@ -215,11 +220,12 @@ Jotflow is **MIT** licensed. It bundles or downloads third‑party components un
 
 Recent highlights — every release is in [CHANGELOG.md](CHANGELOG.md):
 
+- **3.1** — Tools can show images to the model. Fixes: model list stuck on "Loading…", replies
+  hidden in the reasoning panel, tool calls shown as text.
 - **3.0.1** — Security fix: a repository's settings can no longer redirect your API key. Please update.
 - **3.0** — `/btw` side questions. Backends are now Ollama and OpenRouter only (breaking).
 - **2.9** — Loop guard for models stuck repeating themselves; Stop keeps the partial response.
 - **2.8** — System-prompt layers from a path or glob; edit a message's attachments.
-- **2.7** — Coding agent: file tools, a confirmed `run_command` shell, MCP roots and elicitation.
 
 ## Contributing
 

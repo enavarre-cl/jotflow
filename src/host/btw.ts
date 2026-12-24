@@ -4,6 +4,7 @@ import { ChatDoc, resolveGenerationParams } from './chatDocument';
 import { buildProvider, ProviderId } from './providers';
 import { LoopGuard, LoopHit } from './providers/loopGuard';
 import { toWireMessage, LOOP_NOTICE } from './inference';
+import { NO_VISION_NOTE } from './toolImages';
 import { estTokens, msgTokens, errMsg } from './chatHelpers';
 import { tr } from './i18n';
 
@@ -31,6 +32,8 @@ export interface BtwWireOpts {
   /** The model's context window in tokens, when the backend reports it. */
   modelCtx?: number;
   resolveAttachment: (a: Attachment) => Attachment;
+  /** False when the model is known to lack image input: images a tool returned are then left out. */
+  canSee?: boolean;
 }
 
 /**
@@ -82,11 +85,16 @@ export function buildBtwWire(doc: ChatDoc, question: string, o: BtwWireOpts): Ch
     }
   };
   for (const m of history) {
+    const wm = toWireMessage(m, o.resolveAttachment);
     if (m.role === 'tool') {
-      push({ role: 'user', content: `[Tool result: ${m.toolName || 'tool'}]\n${m.content}` });
+      // Flattened to a `user` message, which CAN carry the images the tool returned.
+      const imgs = wm.attachments ?? [];
+      const seen = imgs.length && o.canSee !== false;
+      const flatTool: ChatMessage = { role: 'user', content: `[Tool result: ${m.toolName || 'tool'}]\n${wm.content}${imgs.length && !seen ? NO_VISION_NOTE : ''}` };
+      if (seen) flatTool.attachments = imgs;
+      push(flatTool);
       continue;
     }
-    const wm = toWireMessage(m, o.resolveAttachment);
     const calls = (wm.toolCalls ?? []).map((tc) => `[Tool call: ${tc.name}(${tc.arguments || ''})]`);
     const out: ChatMessage = { role: wm.role, content: [wm.content, ...calls].filter(Boolean).join('\n\n') };
     if (wm.attachments?.length) out.attachments = wm.attachments;
@@ -106,6 +114,8 @@ export interface BtwDeps {
   webview: vscode.Webview;
   getDoc: () => ChatDoc | null;
   modelContexts: () => Record<string, number>;
+  /** Image input per model id, where the backend reports it (absent = unknown → assumed able). */
+  modelVision?: () => Record<string, boolean>;
   resolveSystemPrompt: (doc: ChatDoc) => string;
   resolveAttachment: (a: Attachment) => Attachment;
   /** Provider factory — a seam for tests. Defaults to the real `buildProvider`. */
@@ -135,6 +145,7 @@ export function makeBtw(deps: BtwDeps) {
     }
     const wire = buildBtwWire(doc, question, {
       sysPrompt: resolveSystemPrompt(doc), modelCtx: modelContexts()[doc.model], resolveAttachment,
+      canSee: deps.modelVision?.()[doc.model] !== false,
     });
     const params = resolveGenerationParams(doc.params); // the chat's sampling, but never any tools
 

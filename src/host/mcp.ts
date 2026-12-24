@@ -7,6 +7,7 @@ import { ToolSchema } from './providers';
 import { killProcessTree } from './procKill';
 import { errMsg } from './chatHelpers';
 import { runElicitation, isConfirmation, confirmationAcceptContent, RequestedSchema } from './mcpElicit';
+import { ToolReturn, McpContentBlock, mcpContentToOutput } from './toolImages';
 
 /** Cap on the stdio line buffer: a server emitting an unbounded line would otherwise OOM. */
 const MAX_MCP_BUFFER = 8 * 1024 * 1024;
@@ -51,8 +52,6 @@ export function computeRoots(folders: readonly { fsPath: string; name: string }[
 
 /** Result of the MCP `tools/list` call. */
 interface ToolsListResult { tools?: McpTool[] }
-/** A single content block of a `tools/call` result. */
-interface McpContentBlock { type?: string; text?: string }
 /** Result of the MCP `tools/call` call. */
 interface ToolCallResult { content?: McpContentBlock[]; isError?: boolean }
 
@@ -206,16 +205,14 @@ class McpClient {
     if (this.alive) this.notify('notifications/roots/list_changed', {});
   }
 
-  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolReturn> {
     // A tool may run long or pause for an elicitation (waiting on the user), so give it a generous
     // 10-min ceiling instead of the 30s handshake timeout; the turn's Stop signal still cancels it.
     const res = await this.request<ToolCallResult>('tools/call', { name, arguments: args ?? {} }, signal, 600_000);
     const content = Array.isArray(res?.content) ? res.content : [];
-    const text = content
-      .map((c) => (c?.type === 'text' ? c.text : JSON.stringify(c)))
-      .join('\n') || '(no output)';
+    const { text, images } = mcpContentToOutput(content);
     // Honour the MCP `isError` flag so the model can tell a tool failure from normal output.
-    return res?.isError ? `Error: ${text}` : text;
+    return { text: res?.isError ? `Error: ${text}` : text, images };
   }
 
   dispose(): void {
@@ -355,7 +352,7 @@ export class McpManager {
     return out;
   }
 
-  async call(fullName: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  async call(fullName: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolReturn> {
     const sep = fullName.indexOf('__');
     const server = sep >= 0 ? fullName.slice(0, sep) : '';
     const tool = sep >= 0 ? fullName.slice(sep + 2) : fullName;

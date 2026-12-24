@@ -3,7 +3,51 @@
 All notable changes to Jotflow. Format based on
 [Keep a Changelog](https://keepachangelog.com/); versioning follows [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [3.1.0] - 2026-12-24
+
+### Added
+- **Tools can show images to the model.** `fs_read` on a JPEG, PNG, WebP or GIF, `web_fetch` on an
+  image URL, and MCP tools that return an image now hand the picture to the model (up to 8 MB each,
+  8 per tool call). Before, `fs_read` answered "Binary file — not a text file", `web_fetch` returned
+  the bytes decoded as text, and an MCP image arrived as a block of base64 text. The image is kept in
+  the `.attach` sidecar, so the model still sees it on later turns.
+- **A "Jotflow" log** (Output panel → Jotflow): which backend was listed, how long it took, what was
+  ignored, and for each reply why the model stopped and how much text arrived as answer and as
+  reasoning. No keys, prompts or chat content are written to it.
+- **`jotflow.debug.captureStreams`** (off by default, user setting only): saves each model request
+  and the raw stream of its response to a local file, exactly as received, to diagnose streaming
+  problems. The files contain chat content and never the API key; the newest 40 are kept.
+
+### Changed
+- If OpenRouter lists the selected model as text-only, an image returned by a tool is not sent; the
+  tool result tells the model so. Ollama does not report this, so the image is always sent there.
+
+### Fixed
+- **The model list could stay on "Loading…" for good**, and ↻ did not help. Three ways into it are
+  closed: a backend change made while a previous one was still being applied was dropped; choosing
+  the backend the chat was already on (after the selector had drifted from it) listed nothing; and a
+  slow or unreachable backend held up the list of the one you switched to. The newest listing now
+  always wins, and the selector follows the backend the chat is really on.
+- **Requests could hang for good, with no error and no timeout** — model lists stayed empty and ↻
+  did nothing. Inside VS Code, `fetch` first asks the main process for the proxy and the system
+  certificates; when that does not answer (seen on a VS Code left open for days), the request never
+  starts and its timeout is ignored. Jotflow now checks this at start-up and, if VS Code's `fetch`
+  does not answer, uses its own HTTP client; and no request can outlive its timeout any more.
+- **A reply could show up as an empty bubble, with its text hidden in the reasoning panel.** Some
+  models (seen with Gemma 4 on OpenRouter) send the whole reply on the reasoning channel. Jotflow now
+  shows that text as the answer — also for replies already saved that way — and sends it back to the
+  model as its own previous answer, instead of an empty turn. Before, it only showed a hint to turn
+  reasoning off.
+- A reply cut short because the model hit its output limit now says so, instead of just ending.
+- **A tool call shown as the reply, with the turn stopping there** (e.g.
+  `<|tool_call>call:fs_read{…}<tool_call|>`). Some backends occasionally pass a model's tool-call
+  markup through as plain text instead of as a real tool call. Jotflow now recognises it (Gemma and
+  Hermes/Qwen formats) and runs the tool, so the turn carries on.
+- **The reasoning and the tool activity of a turn with tools kept being wiped.** Each tool step is
+  a separate model call with its own reasoning and its own tool calls, and every new call started
+  both panels over: the Reasoning panel was cleared (and, once the turn ended, showed only the last
+  call's reasoning), and the Tools panel listed only the latest step. Both now keep the whole turn —
+  every step, in order — while it streams and afterwards.
 
 ## [3.0.2] - 2026-12-22
 

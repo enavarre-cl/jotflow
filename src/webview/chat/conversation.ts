@@ -21,8 +21,15 @@ const messagesEl = $('messages');
 // ---- Streaming state (owned here; the protocol drives it via the stream* functions) ----
 let streamingEl = null;
 let streamingText = '';
-let thinkingText = ''; // reasoning for the current turn
-let toolsLive = []; // tool activity for the current turn
+let thinkingText = ''; // reasoning of the model call being streamed (one call per tool-loop step)
+// A turn with tools is SEVERAL model calls, each with its own reasoning. They are shown as one
+// running text: the steps already finished (kept from the doc on each re-render) plus the call
+// streaming now. Before, every new call wiped the panel and the earlier reasoning was lost.
+const THINK_SEP = '\n\n---\n\n';
+let turnThinkingBase = ''; // reasoning of the tool steps already finished in the turn in progress
+const liveThinking = (): string => [turnThinkingBase, thinkingText].filter(Boolean).join(THINK_SEP);
+let toolsLive = []; // tool activity for the current turn (ALL its steps, not just the last call)
+let turnInProgress = false; // the doc ends in a tool chain without its final reply yet
   let rafQueued = false;
   let pendingBody = false;
   let pendingThink = false;
@@ -77,7 +84,7 @@ let toolsLive = []; // tool activity for the current turn
     }
     if (pendingThink) {
       pendingThink = false;
-      showThinking(thinkingText);
+      showThinking(liveThinking());
     }
   }
   function queueStreamRender() {
@@ -155,6 +162,7 @@ export function renderConversation() {
     }
     let lastThinking = '';
     let pendingTools = []; // tool activity accumulated up to the final message of the turn
+    let pendingThinking: string[] = []; // reasoning of the turn's tool steps, in order (same idea)
     // Summary: messages [0..upTo) are compacted (not resent). We mark the boundary with a
     // divider (bubble = summary text) and dim the preceding messages.
     const upTo = doc.summary ? doc.summary.upTo : 0;
@@ -269,6 +277,7 @@ export function renderConversation() {
       // Internal tool messages: NOT shown as a bubble; they go to the panel.
       if (m.role === 'assistant' && Array.isArray(m.toolCalls) && m.toolCalls.length) {
         for (const tc of m.toolCalls) pendingTools.push({ name: tc.name, args: tc.arguments });
+        if (m.thinking) pendingThinking.push(m.thinking);
         continue;
       }
       if (m.role === 'tool') {
@@ -293,8 +302,10 @@ export function renderConversation() {
       } else if (upTo > 0 && !summaryShown && i >= upTo) {
         summaryDivider(); summaryShown = true;
       }
+      // The whole turn's reasoning: every tool step's, then the final reply's own.
+      const turnThinking = m.role === 'assistant' ? [...pendingThinking, m.thinking].filter(Boolean).join(THINK_SEP) : m.thinking;
       addMessage(m.role, m.content, {
-        thinking: m.thinking,
+        thinking: turnThinking,
         attachments: m.attachments,
         toolActivity: activity,
         index: i,
@@ -308,8 +319,9 @@ export function renderConversation() {
         variantCount: Array.isArray(m.variants) ? m.variants.length : 1,
         variantActive: m.active || 0,
       });
-      if (m.role === 'assistant') lastThinking = m.thinking || '';
+      if (m.role === 'assistant') lastThinking = turnThinking || '';
       pendingTools = [];
+      pendingThinking = [];
     }
     // The entire history was summarized (no recent messages): divider at the end.
     if (!lastN && upTo > 0 && !summaryShown) summaryDivider();
@@ -353,14 +365,24 @@ export function renderConversation() {
     }
     // If the search bar is open, re-highlight over the freshly rebuilt DOM.
     refreshFind();
-    // Show the reasoning of the last message in the panel.
-    showThinking(lastThinking);
+    // Steps left without a final reply = a turn in progress: keep their reasoning on screen and
+    // under the call that streams next.
+    turnThinkingBase = pendingThinking.join(THINK_SEP);
+    // Same for the tools: the doc holds every step run so far, so the live list restarts from it
+    // (it also survives the view being rebuilt mid-turn). The next call's tools are appended.
+    turnInProgress = pendingTools.length > 0;
+    if (turnInProgress) toolsLive = pendingTools;
+    // Show the reasoning of the last message (or of the turn in progress) in the panel.
+    showThinking(turnThinkingBase || lastThinking);
   }
 
 // ---- Streaming lifecycle (called by the protocol dispatcher) ----
 export function streamStart() {
-  toolsLive = []; streamingText = ''; thinkingText = '';
-  resetStreamRender(); // start the incremental render fresh for this turn
+  // One streamStart per model call, and a turn with tools is several: only the FIRST call of a turn
+  // starts the tool list over. Clearing it on every call made each step's tools replace the last.
+  if (!turnInProgress) toolsLive = [];
+  streamingText = ''; thinkingText = '';
+  resetStreamRender(); // start the incremental render fresh for this call
   streamingEl = addMessage('assistant', '', { cursor: true });
 }
 export function streamReasoning(delta) { thinkingText += delta; autoOpenThink(); pendingThink = true; queueStreamRender(); }
@@ -371,7 +393,7 @@ export function streamEnd() {
     const body = streamingEl.querySelector('.body');
     body.innerHTML = renderMarkdownImpl(streamingText);
     body.classList.remove('cursor');
-    bindThinking(streamingEl, thinkingText);
+    bindThinking(streamingEl, liveThinking());
     processMermaid(body); // render diagrams now that the turn is complete
     scrollDown();
   }
@@ -384,7 +406,7 @@ export function streamError() {
     const b = streamingEl.querySelector('.body');
     if (streamingText) { b.innerHTML = renderMarkdownImpl(streamingText); processMermaid(b); }
     b.classList.remove('cursor');
-    bindThinking(streamingEl, thinkingText);
+    bindThinking(streamingEl, liveThinking());
     streamingEl = null;
   }
 }

@@ -23,7 +23,8 @@ interface OpenAIDelta {
 interface OpenAIStreamChunk {
   error?: { message?: string; metadata?: { raw?: unknown; provider_name?: string }; code?: string };
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number };
-  choices?: { delta?: OpenAIDelta; message?: { images?: OpenAIImagePart[] } }[];
+  choices?: { delta?: OpenAIDelta; message?: { images?: OpenAIImagePart[] }; finish_reason?: string | null }[];
+  provider?: string; // the upstream OpenRouter routed this request to
 }
 
 /**
@@ -71,7 +72,9 @@ export class OpenRouterProvider implements LLMProvider {
         return {
           id: m.id as string, // guaranteed by the typeof m?.id === 'string' filter above
           contextLength: typeof m.context_length === 'number' ? m.context_length : undefined,
-          vision: hasIn('image') || undefined,
+          // A real boolean (not `|| undefined`): OpenRouter always reports input modalities, so a
+          // `false` here is a KNOWN "no image input" — tool images are withheld from such a model.
+          vision: hasIn('image'),
           files: hasIn('file') || undefined,
           audio: hasIn('audio') || undefined,
           tools: params.includes('tools') || undefined,
@@ -130,6 +133,12 @@ export class OpenRouterProvider implements LLMProvider {
     let thinking = '';
     const toolAcc: Record<string, { id: string; name: string; arguments: string }> = {};
     let usage: TokenUsage | undefined;
+    let finishReason: string | undefined;
+    // Which JSON field each piece of text arrived in (chars), to tell a backend that mislabels the
+    // answer as reasoning from a parsing problem on our side. `thinkTag` = moved out of `content`
+    // by the <think> splitter.
+    const seen = { content: 0, reasoning: 0, reasoning_content: 0, reasoning_details: 0, thinkTag: 0 };
+    let upstream = '';
     const images: GenImage[] = [];
     const imageSeen = new Set<string>(); // dedup (a frame may repeat in delta + final message)
     const collectImages = (arr: OpenAIImagePart[] | undefined): void => {
@@ -141,7 +150,7 @@ export class OpenRouterProvider implements LLMProvider {
     };
     const splitter = createThinkSplitter(
       (a) => { answer += a; cb.onDelta(a); },
-      (th) => { thinking += th; cb.onReasoning?.(th); }
+      (th) => { thinking += th; seen.thinkTag += th.length; cb.onReasoning?.(th); }
     );
 
     await readLines(reader, (line) => {
@@ -177,22 +186,27 @@ export class OpenRouterProvider implements LLMProvider {
         if (typeof json.usage.cost === 'number') usage.cost = json.usage.cost;
       }
       const delta = json?.choices?.[0]?.delta ?? {};
+      const fr = json?.choices?.[0]?.finish_reason;
+      if (typeof fr === 'string' && fr) finishReason = fr;
       // Image-output models: images arrive in delta.images (streaming) or the final message.
       collectImages(delta.images);
       collectImages(json?.choices?.[0]?.message?.images);
       // A dedicated reasoning field (o1-style). OpenRouter also (and for some models, e.g. Google's,
       // ONLY) sends structured reasoning in reasoning_details: reasoning.text → text,
       // reasoning.summary → summary (reasoning.encrypted has no readable text → skipped).
+      if (typeof json?.provider === 'string') upstream = json.provider;
       let reasoning: string = delta.reasoning_content ?? delta.reasoning ?? '';
+      if (reasoning) seen[delta.reasoning_content ? 'reasoning_content' : 'reasoning'] += reasoning.length;
       if (!reasoning && Array.isArray(delta.reasoning_details)) {
         reasoning = delta.reasoning_details.map((d) => d?.text ?? d?.summary ?? '').join('');
+        seen.reasoning_details += reasoning.length;
       }
       if (reasoning) {
         thinking += reasoning;
         cb.onReasoning?.(reasoning);
       }
       // Normal content: may carry embedded <think>…</think>.
-      if (delta.content) splitter.push(delta.content);
+      if (delta.content) { seen.content += delta.content.length; splitter.push(delta.content); }
       // Accumulate tool_calls that arrive fragmented.
       if (Array.isArray(delta.tool_calls)) {
         for (const tc of delta.tool_calls) {
@@ -214,7 +228,8 @@ export class OpenRouterProvider implements LLMProvider {
       .map(([key, t]) => ({ id: t.id || `call_${t.name}_${key}`, name: t.name, arguments: safeToolArgs(t.arguments) }));
 
     return {
-      answer, thinking, usage,
+      answer, thinking, usage, finishReason,
+      diag: `upstream=${upstream || '?'} fields: ${Object.entries(seen).filter(([, n]) => n > 0).map(([k, n]) => `${k}=${n}`).join(' ') || 'none'}`,
       toolCalls: toolCalls.length ? toolCalls : undefined,
       images: images.length ? images : undefined,
     };
