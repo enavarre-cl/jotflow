@@ -165,6 +165,7 @@ export function renderWebviewHtml(
               <select id="providerSelect" title="Backend">
                 <option value="ollama">Ollama</option>
                 <option value="openrouter">OpenRouter</option>
+                <option value="venice">Venice</option>
               </select>
             </div>
             <div class="cfg-row">

@@ -10,8 +10,8 @@ management and neural text‑to‑speech without leaving the editor.
 
 - 🔒 **Local‑first & private** — runs against your own LLM (Ollama, embedded or your own server), your keys live in
   VS Code SecretStorage, the managed server binds to `127.0.0.1`, and there is **no telemetry**.
-- 🧩 **Two backends, one UI** — **Ollama** (local) and **OpenRouter** (hosted models), switchable
-  per conversation.
+- 🧩 **Three backends, one UI** — **Ollama** (local), **OpenRouter** and **Venice** (hosted models),
+  switchable per conversation.
 - 📄 **Conversations as files** — each chat is a human‑readable `.chat` (config + history) you can
   diff, version and share.
 - 🦙 **Models, batteries included** — manage an embedded Ollama and browse/download models from the
@@ -81,6 +81,7 @@ Configure any of these per conversation (in the ⚙ panel) or as the default in 
 | --- | --- |
 | **Ollama** | A local Ollama server (`http://localhost:11434`) **or the extension's own managed server** |
 | **OpenRouter** | Hosted models via `https://openrouter.ai/api/v1` |
+| **Venice** | Hosted models via `https://api.venice.ai/api/v1` — private and uncensored models, among others. Venice's own system prompt is switched off: the chat's system prompt is the only one sent |
 
 ## Quick start
 
@@ -89,8 +90,8 @@ Configure any of these per conversation (in the ⚙ panel) or as the default in 
    `.chat` file.
 3. Pick a backend in the ⚙ panel and start chatting.
 
-> Use the **embedded Ollama** (or have your own Ollama server running) — or use **OpenRouter** with
-> an API key.
+> Use the **embedded Ollama** (or have your own Ollama server running) — or use **OpenRouter** or **Venice**
+> with an API key.
 >
 > Set an API key with **“Jotflow: Set API Key (secure)”** — it's stored encrypted in VS Code
 > SecretStorage (there is no plain-settings option).
@@ -173,7 +174,7 @@ Settings under `Settings → Jotflow`:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `jotflow.provider` | `ollama` | Default backend: `ollama` or `openrouter` |
+| `jotflow.provider` | `ollama` | Default backend: `ollama`, `openrouter` or `venice` |
 | `jotflow.language` | `auto` | UI language: `auto`, `en`, `es`, `pt`, `fr`, `de`, `it` |
 | `jotflow.models.source` | `ollama` | Where the model explorer searches: `ollama` (library) or `huggingface` (GGUF) |
 | `jotflow.ollama.baseUrl` | `http://localhost:11434` | Ollama server URL (used when `managed` is off). User settings only — ignored in a workspace's `.vscode/settings.json` |
@@ -185,6 +186,7 @@ Settings under `Settings → Jotflow`:
 | `jotflow.openrouter.vendors` | _(empty)_ | Filter OpenRouter models by vendor (prefix before `/`) |
 | `jotflow.openrouter.customModels` | _(empty)_ | Extra model ids to add even if the API doesn't list them |
 | `jotflow.openrouter.sort` | _(default)_ | Provider routing preference (`throughput` / `latency` / `price`) |
+| `jotflow.venice.baseUrl` | `https://api.venice.ai/api/v1` | Venice endpoint. User settings only — ignored in a workspace's `.vscode/settings.json` |
 | `jotflow.temperature` | `0.7` | Sampling temperature |
 | `jotflow.maxTokens` | `2048` | Max tokens (`-1` = unlimited) |
 | `jotflow.stopOnRepetition` | `true` | Cut a response once the model gets stuck repeating itself (answer, thinking or tool call); the text before the loop is kept |
@@ -220,12 +222,12 @@ Jotflow is **MIT** licensed. It bundles or downloads third‑party components un
 
 Recent highlights — every release is in [CHANGELOG.md](CHANGELOG.md):
 
+- **3.2** — Venice as a third backend, next to Ollama and OpenRouter.
 - **3.1** — Tools can show images to the model. Fixes: model list stuck on "Loading…", replies
   hidden in the reasoning panel, tool calls shown as text.
 - **3.0.1** — Security fix: a repository's settings can no longer redirect your API key. Please update.
 - **3.0** — `/btw` side questions. Backends are now Ollama and OpenRouter only (breaking).
 - **2.9** — Loop guard for models stuck repeating themselves; Stop keeps the partial response.
-- **2.8** — System-prompt layers from a path or glob; edit a message's attachments.
 
 ## Contributing
 

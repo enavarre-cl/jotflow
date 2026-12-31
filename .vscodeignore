@@ -31,3 +31,11 @@ media/vid*.gif
 **/*.sysprompt
 scripts/**
 **/__pycache__/**
+# Local secrets and local-only tooling: never inside the package. `vsce package` run on a dev
+# machine ships every file that is not listed here, whatever .gitignore says.
+.keys.json
+*.local.json
+.env
+.env.*
+.mcp/**
+.mcp-demo/**

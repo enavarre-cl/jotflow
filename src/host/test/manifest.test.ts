@@ -16,7 +16,7 @@ const settings = Object.assign({}, ...manifest.contributes.configuration.map((c)
 
 test('backend URLs can never come from a workspace (they decide where the API key goes)', () => {
   const urls = Object.keys(settings).filter((k) => /baseUrl$/i.test(k));
-  assert.ok(urls.includes('jotflow.openrouter.baseUrl') && urls.includes('jotflow.ollama.baseUrl'));
+  for (const k of ['jotflow.openrouter.baseUrl', 'jotflow.venice.baseUrl', 'jotflow.ollama.baseUrl']) assert.ok(urls.includes(k), k);
   for (const k of urls) assert.equal(settings[k].scope, 'machine', k);
 });
 
@@ -26,4 +26,14 @@ test('settings naming a binary or a path to load are ignored until the workspace
     assert.ok(settings[k], `${k} is a declared setting`);
     assert.ok(restricted.includes(k), k);
   }
+});
+
+// `vsce package` ignores .gitignore: a file that only .gitignore names would ship in a package built
+// on a dev machine. Anything that can hold a secret locally must be in .vscodeignore too.
+test('local secret files are excluded from the package, not just from git', () => {
+  const root = path.join(__dirname, '..', '..', '..');
+  const lines = (f: string): string[] => fs.readFileSync(path.join(root, f), 'utf8').split('\n').map((l) => l.trim());
+  const packaged = lines('.vscodeignore');
+  for (const p of ['.keys.json', '*.local.json', '.env', '.env.*', '.mcp/**']) assert.ok(packaged.includes(p), `${p} is in .vscodeignore`);
+  for (const p of ['.keys.json', '*.local.json']) assert.ok(lines('.gitignore').includes(p), `${p} is in .gitignore`);
 });

@@ -2,7 +2,7 @@
   "name": "jotflow",
   "displayName": "Jotflow",
   "description": "%ext.description%",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "publisher": "enavarre",
   "license": "MIT",
   "engines": {
@@ -422,11 +422,13 @@
             "type": "string",
             "enum": [
               "ollama",
-              "openrouter"
+              "openrouter",
+              "venice"
             ],
             "enumDescriptions": [
               "%config.provider.enum.ollama%",
-              "%config.provider.enum.openrouter%"
+              "%config.provider.enum.openrouter%",
+              "%config.provider.enum.venice%"
             ],
             "default": "ollama",
             "description": "%config.provider.desc%"
@@ -543,8 +545,20 @@
         }
       },
       {
-        "title": "%config.title.tools%",
+        "title": "Venice",
         "order": 4,
+        "properties": {
+          "jotflow.venice.baseUrl": {
+            "type": "string",
+            "scope": "machine",
+            "default": "https://api.venice.ai/api/v1",
+            "markdownDescription": "%config.venice.baseUrl.desc%"
+          }
+        }
+      },
+      {
+        "title": "%config.title.tools%",
+        "order": 5,
         "properties": {
           "jotflow.tools.maxReadBytes": {
             "type": "number",
@@ -583,7 +597,7 @@
       },
       {
         "title": "%config.title.tts%",
-        "order": 5,
+        "order": 6,
         "properties": {
           "jotflow.tts.piperPath": {
             "type": "string",
@@ -679,6 +693,7 @@
     "ai",
     "ollama",
     "openrouter",
+    "venice",
     "mcp",
     "tools",
     "copilot",

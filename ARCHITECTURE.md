@@ -1,7 +1,7 @@
 # Jotflow — Architecture
 
 A VS Code extension that turns a `.chat` file into a full chat editor for LLMs, with
-pluggable backends (Ollama and OpenRouter), local model & voice management (Ollama + Piper TTS), an agentic tool loop
+pluggable backends (Ollama, OpenRouter and Venice), local model & voice management (Ollama + Piper TTS), an agentic tool loop
 (built-in filesystem tools + MCP servers), live spell-check, multi-language UI, and
 neural text-to-speech.
 
@@ -84,6 +84,8 @@ graph LR
     index["index.ts (factory)"]
     baseurl["baseUrl.ts (URL validation)"]
     openrouter["openrouter.ts"]
+    venice["venice.ts"]
+    oaistream["openaiStream.ts (shared wire format)"]
     ollamaP["ollama.ts"]
     helpers["think.ts · stream.ts · multimodal.ts · httpError.ts"]
   end
@@ -121,7 +123,8 @@ graph LR
   extension --> router --> chatOps --> inference
   extension --> chatDocument
   router --> btw --> index
-  inference --> index --> openrouter & ollamaP
+  inference --> index --> openrouter & venice & ollamaP
+  openrouter & venice --> oaistream
   index --> types & baseurl
   inference --> toolsTs --> mcp
   chatOps --> attach
@@ -129,7 +132,7 @@ graph LR
   extension --> piper
   extension --> views & mpanel & vpanel & dpanel & compare
   extension --> i18nTs & spell
-  openrouter & ocat --> httpTs
+  openrouter & venice & ocat --> httpTs
 ```
 
 **Pure, testable cores** (no VS Code / no network, unit-tested in `src/host/test/`):
@@ -195,13 +198,25 @@ classDiagram
   }
   LLMProvider ..> StreamCallbacks
   LLMProvider <|.. OpenRouterProvider
+  LLMProvider <|.. VeniceProvider
   LLMProvider <|.. OllamaProvider
   note for OpenRouterProvider "OpenAI-format API + reasoning, top_a, provider sort, modalities"
+  note for VeniceProvider "OpenAI-format API + reasoning.enabled, max_completion_tokens, venice_parameters"
 ```
 
-- **OpenRouterProvider** — OpenRouter's OpenAI-format chat-completions API. Handles `<think>`
-  splitting, `reasoning`/`reasoning_details`, tool-call accumulation, provider routing (`sort`) and
-  image-output (`modalities`). Messages are shaped by `openaiFormat.ts`.
+- **OpenRouterProvider** — OpenRouter's OpenAI-format chat-completions API: its model listing and
+  its own request extensions — `reasoning`, `top_a`, provider routing (`sort`) and image-output
+  (`modalities`). Messages are shaped by `openaiFormat.ts`; the stream is read by `openaiStream.ts`.
+- **VeniceProvider** — Venice's OpenAI-format chat-completions API. Lists the text models with
+  their capabilities from `model_spec`; sends `reasoning.enabled` on every request (left out, a
+  reasoning model reasons — and bills — by default), `max_completion_tokens` for the output limit,
+  and `venice_parameters.include_venice_system_prompt: false` so the chat's system prompt is the
+  only one. Venice answers 402 both for a missing/wrong key and for no balance; the error says which.
+- **`openaiStream.ts`** — what the two hosted backends share: `openAIChatBody` (the request fields
+  every OpenAI-format API takes as they are) and `readOpenAIStream` (the SSE reader: answer,
+  reasoning in `reasoning_content` / `reasoning` / `reasoning_details` / `<think>` tags, fragmented
+  tool calls, images, usage and cost — inside `usage` on OpenRouter, next to it on Venice — and
+  errors sent inside the stream). A provider adds only its own extensions and its model listing.
 - **OllamaProvider** — native `/api/chat`.
 
 A `.chat` (or a `jotflow.provider` setting) that still names a removed backend (`openai`, `gemini`,

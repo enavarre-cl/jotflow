@@ -7,6 +7,7 @@ import { tr } from './i18n';
 // one for its cloud models (the local server proxies them once authenticated with OLLAMA_API_KEY).
 const KEY_PROVIDERS: { id: ProviderId; label: string }[] = [
   { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'venice', label: 'Venice' },
   { id: 'ollama', label: 'Ollama (cloud)' },
 ];
 // Backends that no longer exist. Their keys are deleted from SecretStorage on activation: nothing

@@ -31,7 +31,7 @@ export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  cost?: number; // cost in USD, if the backend reports it (OpenRouter)
+  cost?: number; // cost in USD, if the backend reports it (OpenRouter, Venice)
 }
 
 export interface ChatMessage {
@@ -114,7 +114,7 @@ export interface ChatResult {
 }
 
 /**
- * Common abstraction for any LLM backend (Ollama or OpenRouter).
+ * Common abstraction for any LLM backend (Ollama, OpenRouter or Venice).
  */
 export interface LLMProvider {
   readonly id: string;

@@ -3,6 +3,23 @@
 All notable changes to Jotflow. Format based on
 [Keep a Changelog](https://keepachangelog.com/); versioning follows [SemVer](https://semver.org/).
 
+## [3.2.0] - 2026-12-31
+
+### Added
+- **Venice as a third backend** (https://venice.ai), next to Ollama and OpenRouter: pick **Venice**
+  in a chat's ⚙ panel and set its key with **Jotflow: Set API Key**. It lists Venice's chat models
+  with their context window and capabilities, and supports reasoning, tools, image and document
+  attachments, images returned by tools, and the cost of each reply. Three things to know:
+  the «Reasoning / thinking» switch is always sent, so a reasoning model does not reason (and bill
+  for it) while it is off; "Max tokens" covers the answer and the reasoning together; and Venice's
+  own system prompt is switched off, so the chat's system prompt is the only one the model gets.
+  New setting `jotflow.venice.baseUrl` (user settings only, like the other backend URLs).
+
+### Security
+- **Packaging:** local secret files (`.keys.json`, `*.local.json`, `.env`) and local-only tooling
+  are now excluded from the extension package as well as from git. A package built on a developer
+  machine could have included them; no published version did (all were checked).
+
 ## [3.1.0] - 2026-12-24
 
 ### Added

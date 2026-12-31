@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { LLMProvider } from './types';
 import { OpenRouterProvider } from './openrouter';
+import { VeniceProvider } from './venice';
 import { OllamaProvider } from './ollama';
 import { validateBaseUrl } from './baseUrl';
 
@@ -8,7 +9,7 @@ export * from './types';
 export { validateBaseUrl } from './baseUrl';
 
 /** Single source of truth for supported backends. */
-export const PROVIDER_IDS = ['ollama', 'openrouter'] as const;
+export const PROVIDER_IDS = ['ollama', 'openrouter', 'venice'] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** Type guard for a valid backend id. */
@@ -52,15 +53,25 @@ function ollamaBaseUrl(cfg: vscode.WorkspaceConfiguration): string {
   return cfg.get<string>('ollama.baseUrl', 'http://localhost:11434');
 }
 
+/** The hosted backends: a fixed public endpoint (overridable in the user's settings) and an API key. */
+const HOSTED = {
+  openrouter: { label: 'OpenRouter', urlSetting: 'openrouter.baseUrl', defaultUrl: 'https://openrouter.ai/api/v1' },
+  venice: { label: 'Venice', urlSetting: 'venice.baseUrl', defaultUrl: 'https://api.venice.ai/api/v1' },
+} as const;
+type HostedId = keyof typeof HOSTED;
+function isHosted(id: ProviderId): id is HostedId { return id in HOSTED; }
+function hostedUrl(cfg: vscode.WorkspaceConfiguration, id: HostedId): string {
+  return cfg.get<string>(HOSTED[id].urlSetting, HOSTED[id].defaultUrl);
+}
+
 export function buildProvider(providerId: ProviderId): LLMProvider {
   const cfg = vscode.workspace.getConfiguration('jotflow');
-  if (providerId === 'openrouter') {
-    const key = resolveApiKey('openrouter');
-    return new OpenRouterProvider(
-      validateBaseUrl(cfg.get<string>('openrouter.baseUrl', 'https://openrouter.ai/api/v1'), { hasKey: !!key }),
-      key,
-      cfg.get<string>('openrouter.sort', '')
-    );
+  if (isHosted(providerId)) {
+    const key = resolveApiKey(providerId);
+    const url = validateBaseUrl(hostedUrl(cfg, providerId), { hasKey: !!key });
+    return providerId === 'venice'
+      ? new VeniceProvider(url, key)
+      : new OpenRouterProvider(url, key, cfg.get<string>('openrouter.sort', ''));
   }
   // Managed Ollama is local and trusted; a user-set remote URL still gets sanity-checked. No key.
   return new OllamaProvider(validateBaseUrl(ollamaBaseUrl(cfg), { hasKey: false }));
@@ -77,14 +88,8 @@ export interface ProviderInfo {
 /** Describes the active backend: human-readable label, endpoint, and API key status. */
 export function providerInfo(id: ProviderId): ProviderInfo {
   const cfg = vscode.workspace.getConfiguration('jotflow');
-  if (id === 'openrouter') {
-    return {
-      id,
-      label: 'OpenRouter',
-      endpoint: cfg.get<string>('openrouter.baseUrl', 'https://openrouter.ai/api/v1'),
-      needsKey: true,
-      hasKey: !!resolveApiKey('openrouter'),
-    };
+  if (isHosted(id)) {
+    return { id, label: HOSTED[id].label, endpoint: hostedUrl(cfg, id), needsKey: true, hasKey: !!resolveApiKey(id) };
   }
   return {
     id,
