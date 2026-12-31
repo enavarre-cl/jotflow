@@ -6,7 +6,9 @@ import { vscode } from '../core/vscode.js';
 import { $, escapeHtml } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { getDoc } from '../ui/store.js';
-import { initComposer, setZoom } from '../chat/composer.js';
+import { initComposer, isBusy, setSendHook, setZoom } from '../chat/composer.js';
+import { initScene } from '../features/scene.js';
+import { initDraw, renderDraw } from '../panels/draw.js';
 import { initAutocomplete } from '../features/autocomplete.js';
 import { initSpell } from '../features/spell.js';
 import { initTts } from '../features/tts.js';
@@ -28,6 +30,8 @@ const replaceInput = $('replaceInput') as HTMLInputElement;
 initComposer();
 initAutocomplete();
 initSpell();
+initScene(isBusy, setSendHook);
+initDraw();
 initTts(() => { if (getDoc() && !configPanel.classList.contains('hidden')) renderConfig(); });
 
 // ---- Global keyboard: zoom reset, find/replace, undo blocking ----
@@ -57,6 +61,7 @@ providerSelect.addEventListener('change', () => {
   modelSelect.innerHTML = '<option>' + escapeHtml(t('Loading…')) + '</option>';
   patchConfig({ provider: providerSelect.value });
   renderConfig(); // re-filter parameters for the new backend
+  renderDraw();   // and list the new backend's drawing models
 });
 modelSelect.addEventListener('change', () => { updateModelCtx(); patchConfig({ model: modelSelect.value }); });
 $('refreshBtn').addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));

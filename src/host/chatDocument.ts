@@ -1,5 +1,8 @@
-import { Attachment, ChatMessage, ChatVariant, GenerationParams, ProviderId, TokenUsage, isProviderId } from './providers';
+import { Attachment, ChatMessage, ChatVariant, GenerationParams, ProviderId, SceneImage, TokenUsage, isProviderId } from './providers';
 import { answerFromReasoning } from './chatHelpers';
+import { DrawConfig, SysPromptFile, parseDraw, parseSysPromptFiles } from './promptLayers';
+
+export type { DrawConfig, SysPromptFile };
 
 // ── Raw shapes as they appear in a loaded .chat file, before validation. Every field is `unknown`
 // because nothing about a hand-editable JSON file is guaranteed until each branch below narrows it;
@@ -12,6 +15,7 @@ interface RawVariant { content?: unknown; thinking?: unknown; usage?: RawUsage; 
 interface RawMessage {
   role?: unknown; content?: unknown; id?: unknown; ts?: unknown; usage?: RawUsage; thinking?: unknown;
   toolCalls?: unknown; toolCallId?: unknown; toolName?: unknown; attachments?: unknown; variants?: unknown; active?: unknown;
+  scenes?: unknown;
 }
 interface RawSummary { text?: unknown; upTo?: unknown }
 interface RawDoc {
@@ -19,6 +23,19 @@ interface RawDoc {
   systemPrompt?: unknown; systemPromptFile?: unknown; systemPromptFiles?: unknown; spellLang?: unknown; messages?: unknown;
   [k: string]: unknown; // v1 loose params live at the top level; _extra round-trips unknown keys
 }
+/** Validates the drawings kept on a message («Draw the scene»): image attachments + how they were made. */
+function parseScenes(raw: unknown): SceneImage[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as { prompt?: unknown; model?: unknown }[]).flatMap((r) => {
+    const [a] = parseAttachments([r]);
+    if (!a || a.kind !== 'image') return [];
+    const s: SceneImage = a;
+    if (typeof r.prompt === 'string' && r.prompt) s.prompt = r.prompt;
+    if (typeof r.model === 'string' && r.model) s.model = r.model;
+    return [s];
+  });
+}
+
 /** A bag of inference settings read either from `raw.params` (v2) or the top level (v1). */
 type RawParams = Record<string, unknown>;
 
@@ -88,11 +105,6 @@ export interface ChatUi {
 
 /** One markdown layer of the system prompt: a file referenced relative to the .chat, optionally muted.
  *  `enabled === false` keeps the reference but excludes it from the assembled prompt; absent = on. */
-export interface SysPromptFile {
-  path: string;
-  enabled?: boolean;
-}
-
 export interface ChatDoc {
   version: number;
   title: string;
@@ -108,6 +120,7 @@ export interface ChatDoc {
   systemPromptGlob?: string;
   spellLang?: 'auto' | 'off' | 'es' | 'en'; // spell-checker language (per-chat). Absent/'auto' = system default
   ui?: ChatUi; // per-conversation panel visibility (Reasoning/Tools); persisted in the .chat
+  draw?: DrawConfig; // «Draw the scene» settings
   params: ChatParams;
   summary?: ChatSummary;
   usage?: TokenUsage; // accumulated token usage for the chat
@@ -163,27 +176,6 @@ export function defaultDoc(defaults: ChatDefaults): ChatDoc {
 // (a "maybe-number" has no narrower shape); each one narrows before use.
 function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && !Number.isNaN(v) ? v : fallback;
-}
-
-/** Validates the `systemPromptFiles` array from a loaded .chat. Tolerates bare strings (hand-edited
- *  shorthand) and `{ path, enabled }` objects; drops anything without a usable path. `enabled` is only
- *  carried when explicitly false (default-on stays absent, keeping the serialized JSON clean). */
-function parseSysPromptFiles(raw: unknown): SysPromptFile[] {
-  if (!Array.isArray(raw)) return [];
-  return (raw as unknown[])
-    .map((it): SysPromptFile | null => {
-      if (typeof it === 'string') return it.trim() ? { path: it } : null;
-      if (it && typeof it === 'object') {
-        const o = it as { path?: unknown; enabled?: unknown };
-        if (typeof o.path === 'string' && o.path.trim()) {
-          const part: SysPromptFile = { path: o.path };
-          if (o.enabled === false) part.enabled = false;
-          return part;
-        }
-      }
-      return null;
-    })
-    .filter((p): p is SysPromptFile => !!p);
 }
 
 /** Normalises a Toggle read from JSON, tolerating old/partial formats. */
@@ -303,6 +295,7 @@ export function parseDoc(text: string, defaults: ChatDefaults): ChatDoc {
     spellLang: typeof raw.spellLang === 'string' && ['auto', 'off', 'es', 'en'].includes(raw.spellLang)
       ? raw.spellLang as ChatDoc['spellLang'] : undefined,
     ui,
+    draw: parseDraw(raw.draw),
     params,
     summary,
     usage,
@@ -333,6 +326,8 @@ export function parseDoc(text: string, defaults: ChatDefaults): ChatDoc {
             if (typeof m.toolName === 'string') msg.toolName = m.toolName;
             const atts = parseAttachments(m.attachments);
             if (atts.length) msg.attachments = atts;
+            const scenes = parseScenes(m.scenes);
+            if (scenes.length) msg.scenes = scenes;
             if (Array.isArray(m.variants)) {
               const variants = (m.variants as RawVariant[])
                 .filter((v) => !!v && typeof v.content === 'string')
@@ -388,7 +383,7 @@ const KNOWN_TOP_KEYS = new Set([
   // 'systemPromptFile' (legacy, singular) is listed so a migrated doc's old key is consumed, not
   // round-tripped into _extra alongside the new 'systemPromptFiles'.
   'version', 'title', 'provider', 'model', 'systemPrompt', 'systemPromptFile', 'systemPromptFiles',
-  'systemPromptGlob', 'spellLang', 'ui', 'params', 'summary', 'usage', 'messages',
+  'systemPromptGlob', 'spellLang', 'ui', 'draw', 'params', 'summary', 'usage', 'messages',
 ]);
 
 export function serializeDoc(doc: ChatDoc): string {
@@ -402,6 +397,7 @@ export function serializeDoc(doc: ChatDoc): string {
     systemPromptGlob: doc.systemPromptGlob,
     spellLang: doc.spellLang,
     ui: doc.ui,
+    draw: parseDraw(doc.draw), // drops an emptied object
     params: {
       temperature: doc.params.temperature,
       maxTokens: doc.params.maxTokens,

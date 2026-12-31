@@ -403,6 +403,23 @@ test('system-prompt layer ops (remove/move/toggle) persist and re-push', async (
   assert.ok(had(tg.calls, 'writeDoc') && had(tg.calls, 'pushDoc'), 'toggleSysPrompt');
 });
 
+test('layer ops with target "draw" edit the drawing prompt\'s layers, not the system prompt\'s', async () => {
+  const d = defaultDoc(DEFAULTS);
+  d.systemPromptFiles = [{ path: 'sys.md' }];
+  d.draw = { prompt: 'Watercolor.', promptFiles: [{ path: 'a.md' }, { path: 'b.md' }] };
+  const c = makeCtx({ doc: d });
+  await route({ type: 'moveSysPrompt', index: 0, to: 1, target: 'draw' }, c.ctx);
+  assert.deepEqual(d.draw?.promptFiles, [{ path: 'b.md' }, { path: 'a.md' }]);
+  await route({ type: 'toggleSysPrompt', index: 0, enabled: false, target: 'draw' }, c.ctx);
+  assert.deepEqual(d.draw?.promptFiles, [{ path: 'b.md', enabled: false }, { path: 'a.md' }]);
+  await route({ type: 'removeSysPrompt', index: 0, target: 'draw' }, c.ctx);
+  await route({ type: 'removeSysPrompt', index: 0, target: 'draw' }, c.ctx);
+  assert.equal(d.draw?.promptFiles, undefined);
+  assert.equal(d.draw?.prompt, 'Watercolor.', 'the inline text is kept');
+  assert.deepEqual(d.systemPromptFiles, [{ path: 'sys.md' }], 'the system prompt is untouched');
+  assert.ok(had(c.calls, 'writeDoc') && had(c.calls, 'pushDoc'));
+});
+
 test('refreshSysPrompt re-syncs additively: keeps order + enabled, appends matched, never drops', async () => {
   // Removed 'b' (custom order a, c); glob still matches a, b, c → b is re-appended last.
   const reAdd = makeCtx({

@@ -43,13 +43,12 @@ export function makeSystemPrompt(document: vscode.TextDocument) {
     // trimmed first, so a file MISSING its final newline can't run into the next layer ("…rules.Next
     // rule…") and one with EXTRA trailing newlines can't balloon the gap. No side effects. `failures`
     // lists the layers that couldn't be read (missing, empty, or outside the workspace) so the caller can warn.
-    const readSystemPrompt = (doc: ChatDoc): { text: string; failures: string[] } => {
+    const readLayers = (base: string, files: SysPromptFile[] | undefined): { text: string; failures: string[] } => {
       const dir = path.dirname(document.uri.fsPath);
       const segments: string[] = [];
       const failures: string[] = [];
-      const base = doc.systemPrompt || '';
       if (base.trim()) segments.push(base);
-      for (const part of doc.systemPromptFiles ?? []) {
+      for (const part of files ?? []) {
         if (!part || typeof part.path !== 'string' || part.enabled === false) continue;
         const resolved = path.resolve(dir, part.path);
         if (!sysPromptPathAllowed(resolved)) { failures.push(part.path); continue; }
@@ -65,6 +64,9 @@ export function makeSystemPrompt(document: vscode.TextDocument) {
         .join('\n\n'); // …then separate every layer by exactly one blank line
       return { text, failures };
     };
+    const readSystemPrompt = (doc: ChatDoc): { text: string; failures: string[] } => readLayers(doc.systemPrompt || '', doc.systemPromptFiles);
+    /** The drawing prompt («Draw the scene»): assembled exactly like the system prompt. */
+    const readDrawPrompt = (doc: ChatDoc): { text: string; failures: string[] } => readLayers(doc.draw?.prompt || '', doc.draw?.promptFiles);
 
     // Effective system prompt for sending; warns once (visibly) if any referenced layer couldn't be
     // used, instead of silently dropping it (which looks like the prompt is being ignored).
@@ -83,5 +85,5 @@ export function makeSystemPrompt(document: vscode.TextDocument) {
       }
       return text;
     };
-  return { resolveSystemPrompt, readSystemPrompt, sysPromptPathAllowed, sysPromptLayerMissing };
+  return { resolveSystemPrompt, readSystemPrompt, readDrawPrompt, sysPromptPathAllowed, sysPromptLayerMissing };
 }

@@ -1,5 +1,5 @@
-import { ChatMessage, ChatResult, GenerationParams, LLMProvider, ModelInfo, StreamCallbacks } from './types';
-import { postStream } from './request';
+import { ChatMessage, ChatResult, GeneratedImage, GenerationParams, ImageModelInfo, ImageRequest, LLMProvider, ModelInfo, StreamCallbacks } from './types';
+import { postJsonReply, postStream } from './request';
 import { httpFetch } from '../http';
 import { openAIChatBody, readOpenAIStream } from './openaiStream';
 
@@ -13,6 +13,20 @@ interface VeniceModel {
   model_spec?: { availableContextTokens?: number; offline?: boolean; capabilities?: VeniceCapabilities };
 }
 interface VeniceModelsResponse { data?: VeniceModel[] }
+interface VenicePrice { usd?: number }
+interface VeniceImageModel {
+  id?: string; type?: string;
+  model_spec?: {
+    name?: string; description?: string; offline?: boolean; privacy?: string; uncensored?: boolean; traits?: string[];
+    pricing?: { generation?: VenicePrice; resolutions?: Record<string, VenicePrice> };
+    constraints?: { promptCharacterLimit?: number };
+  };
+}
+interface VeniceImageReply { images?: string[]; content_policy_violation_count?: number }
+
+/** Venice answers a drawing its moderation rejects with a blacked-out image, not with an error. */
+const BLOCKED = 'Venice blocked this drawing: its content filter flagged the image and blacked it out. That filter is Venice\'s own and cannot be switched off here.';
+const BLANK_IMAGE_BYTES = 4096;
 
 /** What a 402 from Venice means: it answers 402 (not 401) both without a valid key and without balance. */
 function paymentHint(detail: string): string {
@@ -96,5 +110,54 @@ export class VeniceProvider implements LLMProvider {
       signal: cb.signal,
     }, 'Venice', paymentHint);
     return readOpenAIStream(reader, cb, 'Venice');
+  }
+
+  /** Venice's image-generation models (its `type=image` catalog), cheapest price first known. */
+  async listImageModels(): Promise<ImageModelInfo[]> {
+    const res = await httpFetch(this.url('/models?type=image'), { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`Could not list models (${res.status} ${res.statusText})`);
+    const json = await res.json() as { data?: VeniceImageModel[] };
+    return (Array.isArray(json?.data) ? json.data : [])
+      .filter((m) => typeof m?.id === 'string' && (m.type === undefined || m.type === 'image') && !m.model_spec?.offline)
+      .map((m) => {
+        const spec = m.model_spec ?? {};
+        const prices = [spec.pricing?.generation?.usd, ...Object.values(spec.pricing?.resolutions ?? {}).map((r) => r?.usd)]
+          .filter((n): n is number => typeof n === 'number');
+        const tags = [
+          ...(spec.traits ?? []).filter((t) => t === 'default' || t === 'fastest' || t === 'highest_quality' || t === 'most_uncensored'),
+          ...(spec.privacy === 'private' ? ['private'] : []),
+          ...(spec.uncensored ? ['uncensored'] : []),
+        ];
+        return {
+          id: m.id as string, // guaranteed by the filter above
+          name: spec.name, description: spec.description,
+          priceUsd: prices.length ? Math.min(...prices) : undefined,
+          tags: tags.length ? tags : undefined,
+          promptLimit: typeof spec.constraints?.promptCharacterLimit === 'number' ? spec.constraints.promptCharacterLimit : undefined,
+        };
+      });
+  }
+
+  /**
+   * Draws `req.prompt`. Size and steps are left to the model's defaults. `safe_mode` is only sent to
+   * turn the blur off; left out, the API key's own setting on Venice decides it. Venice reports what
+   * its moderation did in headers: a blurred image is still an image, a blacked-out one is not.
+   */
+  async generateImage(model: string, req: ImageRequest, signal: AbortSignal): Promise<GeneratedImage> {
+    const body: Record<string, unknown> = { model, prompt: req.prompt, format: 'webp', hide_watermark: true };
+    if (req.negativePrompt) body.negative_prompt = req.negativePrompt;
+    if (req.unblurred) body.safe_mode = false;
+    const { json, headers } = await postJsonReply<VeniceImageReply>(this.url('/image/generate'), this.headers(), body, signal, 'Venice', paymentHint);
+    if (headers.get('x-venice-is-content-violation') === 'true') throw new Error(BLOCKED);
+    const raw = Array.isArray(json?.images) ? json.images.find((i) => typeof i === 'string' && i) : undefined;
+    if (!raw) {
+      throw new Error(json?.content_policy_violation_count
+        ? 'Venice: the drawing model refused this prompt (content policy).'
+        : 'Venice: the drawing model returned no image.');
+    }
+    // A real WebP of this size is tens of KB; a solid black one is under 2 KB.
+    if (raw.length * 0.75 < BLANK_IMAGE_BYTES) throw new Error(BLOCKED);
+    const blurred = headers.get('x-venice-is-blurred') === 'true';
+    return { mime: 'image/webp', data: raw.replace(/^data:[^;,]+;base64,/, ''), ...(blurred ? { blurred } : {}) };
   }
 }

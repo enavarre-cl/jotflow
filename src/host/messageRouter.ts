@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import { ChatDoc } from './chatDocument';
 import { ChatMessage, Attachment } from './providers/types';
 import { ChatPatch } from './applyPatch';
+import type { DrawAsk } from './scene';
 import { tr } from './i18n';
 import { errMsg } from './chatHelpers';
 import { log } from './log';
@@ -28,6 +29,14 @@ export interface WebviewMessage {
   to?: number;           // target index for moveSysPrompt (reorder)
   enabled?: boolean;     // on/off flag for toggleSysPrompt
   glob?: string;         // path/glob pattern for refreshSysPrompt
+  target?: string;       // 'draw' = the prompt-layer message is about the drawing prompt's layers
+  provider?: string;     // backend whose drawing models loadDrawModels lists
+  step?: string;         // drawScene: what the drawing box asks for (see DrawStep in scene.ts)
+  scene?: string;        // drawScene: the scene and the image prompt as the box shows them
+  prompt?: string;
+  negative?: string;     // drawScene: the negative prompt as the box shows it
+  model?: string;        // drawScene, step 'adapt': the drawing model just chosen
+  instruction?: string;  // drawScene, step 'revise': what to change in the last drawing
   text?: string;
   attachments?: Attachment[];
   rate?: number;
@@ -65,6 +74,10 @@ export interface RouterCtx {
   /** `/btw` side question: answered from the conversation, streamed to a card, never persisted. */
   handleBtw: (text: string, id: number) => Promise<void>;
   stopBtw: () => void;
+  /** «Draw the scene»: describe it with the chat's model, draw it with the backend's image model. */
+  handleDraw: (ask: DrawAsk) => Promise<void>;
+  loadDrawModels: (provider?: string) => Promise<void>;
+  removeScene: (index: number, ordinal: number) => Promise<void>;
   handleGenerate: () => Promise<void>;
   handleFork: (index: number, fromHere?: boolean) => Promise<void>;
   handleContinue: () => Promise<void>;
@@ -171,6 +184,19 @@ export async function routeMessage(msg: WebviewMessage, ctx: RouterCtx): Promise
           if (ctx.busyRef.value) break;
           ctx.busyRef.value = true;
           try { await ctx.handleSend(msg.text ?? '', msg.attachments); } finally { ctx.busyRef.value = false; }
+          break;
+        // Drawing mode. Both write the doc, so they take the same lock as a turn.
+        case 'drawScene':
+        case 'removeScene':
+          if (ctx.busyRef.value) break;
+          ctx.busyRef.value = true;
+          try {
+            if (msg.type === 'drawScene') await ctx.handleDraw({ step: msg.step, scene: msg.scene, prompt: msg.prompt, negative: msg.negative, instruction: msg.instruction, model: msg.model });
+            else if (Number.isInteger(msg.index) && Number.isInteger(msg.ordinal)) await ctx.removeScene(msg.index!, msg.ordinal!);
+          } finally { ctx.busyRef.value = false; }
+          break;
+        case 'loadDrawModels': // the Drawing panel's model list: read-only, so no lock
+          await ctx.loadDrawModels(msg.provider);
           break;
         case 'stop':
           ctx.abortRef.current?.abort();
@@ -336,10 +362,14 @@ export async function routeMessage(msg: WebviewMessage, ctx: RouterCtx): Promise
         }
         case 'saveImage': {
           // Saves a generated image of message `index` (the active variant) to disk via a native dialog.
+          // With `ordinal`, the image is that scene drawing of the message instead.
           const doc = ctx.getDoc();
           const m = msg.index != null ? doc?.messages[msg.index] : undefined;
           if (!m) break;
-          const img = (m.attachments ?? []).map(ctx.resolveAttachment).find((a) => a.kind === 'image' && a.data);
+          const scene = Number.isInteger(msg.ordinal) ? m.scenes?.[msg.ordinal!] : undefined;
+          const img = Number.isInteger(msg.ordinal)
+            ? (scene ? [ctx.resolveAttachment(scene)].find((a) => a.data) : undefined)
+            : (m.attachments ?? []).map(ctx.resolveAttachment).find((a) => a.kind === 'image' && a.data);
           if (!img) break;
           const ext = /jpe?g/i.test(img.mime) ? 'jpg' : /webp/i.test(img.mime) ? 'webp' : /gif/i.test(img.mime) ? 'gif' : 'png';
           // Default to the workspace folder (fall back to the .chat's folder, then home).

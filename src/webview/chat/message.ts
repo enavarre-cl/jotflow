@@ -9,6 +9,7 @@ import { $, iconButton, escapeHtml, setImageSrc } from '../core/dom.js';
 import { render as renderMarkdown } from '../render/markdown.js';
 import { processMermaid } from '../render/mermaid.js';
 import { getDoc } from '../ui/store.js';
+import { renderScenes } from '../features/scene.js';
 import { clearNotices } from '../ui/notifications.js';
 import { tts } from '../features/tts.js';
 import { handleFileKeydown, handleSuggestKeydown, setupEmojiAutocomplete, setupFileAutocomplete } from '../features/autocomplete.js';
@@ -221,6 +222,8 @@ export function addMessage(role, content, opts) {
       }
       el.appendChild(att);
     }
+    // Drawings of the scene made at this message (not part of the conversation the model sees).
+    if (Array.isArray(opts.scenes) && opts.scenes.length) el.appendChild(renderScenes(opts.scenes, opts.index));
     if (role === 'assistant') {
       bindThinking(el, opts.thinking || '');
       el._toolActivity = opts.toolActivity || null;

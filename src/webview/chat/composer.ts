@@ -33,6 +33,8 @@ let dragDepth = 0; // drag highlight nesting counter
 
 // ---- Streaming / summarizing busy-state ----
 let isStreaming = false;
+/** Is a turn (or a scene drawing) running? */
+export function isBusy() { return isStreaming || isSummarizing; }
 export function setStreaming(on) {
   isStreaming = on;
   sendBtn.classList.toggle('hidden', on);
@@ -61,6 +63,10 @@ function clearInput() {
   renderSpell(); // clear the overlay underline
 }
 
+// Drawing mode takes over Send: the hook gets the text and says whether it handled it.
+let sendHook: ((text: string) => boolean) | null = null;
+export function setSendHook(fn: (text: string) => boolean) { sendHook = fn; }
+
 function send() {
   const doc = getDoc();
   const text = inputEl.value.trim();
@@ -75,6 +81,7 @@ function send() {
     return;
   }
   if (isStreaming || isSummarizing) return; // ignore sends while generating or summarizing
+  if (sendHook && sendHook(text)) { clearInput(); return; }
   if (!text && pending.length === 0) return;
   clearNotices();
   cancelOpenPrompt(); // a new turn: dismiss any stale confirm/elicit card from before

@@ -72,6 +72,7 @@ graph LR
     router["messageRouter.ts (+ sysprompt)<br/>webview→host dispatch (~50 cases)"]
     chatOps["chatOps.ts<br/>send/fork/regenerate/variants"]
     btw["btw.ts<br/>/btw side question (ephemeral)"]
+    scene["scene.ts<br/>Drawing mode (scene → prompt → draw → revise)"]
     inference["inference.ts<br/>agentic loop"]
     attach["attachmentStore.ts<br/>.attach sidecar"]
     misc["webviewHtml · systemPrompt · summary · applyPatch<br/>loadModels · ttsBackend · localModels"]
@@ -277,7 +278,43 @@ host builds a wire from the doc as it stands — same context selection as a tur
 summarizes, tool exchanges are flattened to text (no tool schemas are sent) and same-role neighbours
 are merged — and streams `btwDelta` / `btwEnd` / `btwError` to a card (`features/btw.ts`). It runs on
 its own `AbortController`, outside the busy lock (so it works mid-turn), and has no `writeDoc`:
-nothing reaches the `.chat`. The guard
+nothing reaches the `.chat`.
+
+**Drawing mode** (`scene.ts`) runs under the turn's busy lock and `AbortController` (so **Stop**
+cancels it), one `drawScene` message per step of the composer's drawing box (`features/scene.ts`,
+which takes over Send through `setSendHook`). The chat's model writes two texts, kept in
+`doc.draw.scene` and `doc.draw.imagePrompt` and echoed to the box with `drawState`; the three
+requests are worded in `sceneRequests.ts`:
+- the **scene** is asked over the conversation — a second user of the side wire (`buildSideWire` in
+  `btw.ts`);
+- the **image prompt** is asked from the scene alone (no conversation), in the form the image model
+  reads: `drawStyles.ts` sorts image models into families by id (`prose`, SDXL `tags`, Danbooru
+  `booru`), each with its guide and a length within the model's own limit. For the models that
+  honour a negative prompt (the SDXL families and SD 3.5) the answer is asked as `PROMPT:` /
+  `NEGATIVE:` lines, taken apart by `splitPrompt` into `doc.draw.imagePrompt` and
+  `doc.draw.negativePrompt`; other models are neither asked for nor sent one;
+- when the drawing model changes to another family (`step: 'adapt'`, which also stores the choice;
+  and as a safeguard before drawing a prompt whose `doc.draw.imagePromptStyle` is not the model's)
+  the prompt at hand is asked again in the new form, keeping what it depicts;
+- a **correction** (`step: 'revise'`) is asked with reasoning forced on, from the scene, the prompt
+  that was used, the user's instruction and — when the chat's model can see — the last drawing in
+  the chat as an image attachment.
+
+All three carry the chat's *standing instructions* (`doc.draw.prompt` + `doc.draw.promptFiles`,
+assembled by `systemPrompt.ts` exactly like the system prompt; its layers are edited through the
+same `*SysPrompt` messages with `target: 'draw'`). The one drawing model chosen for the backend
+(`doc.draw.models[provider][0]`, the Drawing panel in `panels/draw.ts`) then draws the prompt
+through the provider's optional `generateImage`; `listImageModels` feeds the panel and gives each
+model's prompt limit. Venice uses `/image/generate` and reports moderation in response headers: a
+blacked-out image (`x-venice-is-content-violation`, or an image too small to be anything else) is
+thrown as an error and never stored; a blurred one is kept and flagged. OpenRouter uses its Images
+API (`/images`); Ollama implements neither, so the feature reports that it needs one of the two. The results are stored in
+the `.attach` sidecar and referenced from `message.scenes` of the last displayable message — a field
+the wire mapping never reads, so a drawing is not part of the model's context; `attachmentRefs`
+(`chatHelpers.ts`) is the one list of blobs in use, shared by pruning and forking, and it counts
+them. The shapes and validation of `draw` live in `promptLayers.ts`.
+
+The loop guard
 (`providers/loopGuard.ts`, `jotflow.stopOnRepetition`) watches each channel with three tail rules —
 exact period, collapsed vocabulary, collapsed alphabet — aborts the call's own controller on a hit,
 trims the text at the run's start, ends the turn (no tool calls from a degenerate model) and posts a

@@ -26,6 +26,8 @@ const UI = {
   cog: SVG('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
   key: SVG('<circle cx="7.5" cy="15.5" r="5.5"/><path d="M11.4 11.6 21 2"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'),
   refresh: SVG('<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>'),
+  image: SVG('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>'),
+  palette: SVG('<path d="M12 2a10 10 0 1 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 22 10.8C22 5.9 17.5 2 12 2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>'),
   clip: SVG('<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>'),
   smile: SVG('<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>'),
   zoomIn: SVG('<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>'),
@@ -91,6 +93,7 @@ export function renderWebviewHtml(
       <button id="exportBtn" class="icon-btn" data-i18n-title="Export to PDF (print)" title="Export to PDF (print)">${UI.printer}</button>
       <button id="thinkBtn" class="icon-btn" data-i18n-title="Reasoning panel" title="Reasoning panel">${UI.bulb}</button>
       <button id="toolsBtn" class="icon-btn" data-i18n-title="Tools panel" title="Tools panel">${UI.wrench}</button>
+      <button id="drawCfgBtn" class="icon-btn" data-i18n-title="Drawing settings" title="Drawing settings">${UI.palette}</button>
       <button id="configBtn" class="icon-btn" data-i18n-title="This chat's settings" title="This chat's settings">${UI.sliders}</button>
       <button id="settingsBtn" class="icon-btn" data-i18n-title="Connection settings (API keys / URLs)" title="Connection settings (API keys / URLs)">${UI.key}</button>
     </header>
@@ -137,6 +140,7 @@ export function renderWebviewHtml(
           <div id="inputBox">
             <div id="emojiPicker" class="hidden"></div>
             <div id="attachments" class="hidden"></div>
+            <div id="drawBox" class="hidden"></div>
             <div id="inputWrap">
               <div id="inputBackdrop" aria-hidden="true"></div>
               <textarea id="input" rows="1" spellcheck="false" data-i18n-ph="Type a message…  (Enter to send · Shift+Enter for newline · /btw for a side question)" placeholder="Type a message…  (Enter to send · Shift+Enter for newline · /btw for a side question)"></textarea>
@@ -144,6 +148,7 @@ export function renderWebviewHtml(
             <div id="inputToolbar">
               <button id="attachBtn" class="icon-btn" data-i18n-title="Attach image or file" title="Attach image or file">${UI.clip}</button>
               <button id="emojiBtn" class="icon-btn" title="Emojis">${UI.smile}</button>
+              <button id="drawBtn" class="icon-btn" data-i18n-title="Drawing mode: draw the scene and correct the drawing" title="Drawing mode: draw the scene and correct the drawing">${UI.image}</button>
               <span class="grow"></span>
               <button id="stopBtn" class="hidden" data-i18n-title="Stop" title="Stop">■</button>
               <button id="sendBtn" data-i18n-title="Send" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
@@ -192,6 +197,14 @@ export function renderWebviewHtml(
             <div id="configFields"></div>
           </div>
         </section>
+
+        <aside id="drawPanel" class="hidden">
+          <div class="panel-head">
+            <span>${UI.palette} <span data-i18n="Drawing">Drawing</span></span>
+            <button id="drawClose" class="icon-btn" data-i18n-title="Hide" title="Hide">×</button>
+          </div>
+          <div id="drawBody"></div>
+        </aside>
 
         <aside id="thinking" class="hidden">
           <div class="panel-head">

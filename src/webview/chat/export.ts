@@ -39,7 +39,7 @@ export function buildExportHtml() {
     const visible = msgs.filter((m) => {
       if (m.role !== 'user' && m.role !== 'assistant') return false; // exclude 'tool'
       if (m.role === 'assistant' && Array.isArray(m.toolCalls) && m.toolCalls.length) return false; // tool intermediate
-      const hasImg = (m.attachments || []).some((a) => a.kind === 'image');
+      const hasImg = (m.attachments || []).some((a) => a.kind === 'image') || (m.scenes || []).length > 0;
       return (m.content && m.content.trim()) || hasImg; // exclude empty
     });
     let body = '';
@@ -51,6 +51,8 @@ export function buildExportHtml() {
         // into the exported HTML (opened in the external browser).
         if (a.kind === 'image') imgs += `<img src="data:${escapeHtml(a.mime)};base64,${escapeHtml(a.data)}"/>`;
       }
+      // Scene drawings, in the order they were made.
+      for (const s of (m.scenes || [])) imgs += `<img src="data:${escapeHtml(s.mime)};base64,${escapeHtml(s.data)}"/>`;
       const inner = (m.content ? renderMarkdown(m.content) : '') + imgs;
       body += `<div class="m ${m.role}"><div class="who">${who}</div><div class="bubble">${inner}</div></div>`;
     }

@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { ChatDoc } from './chatDocument';
 import { Attachment } from './providers';
+import { attachmentRefs } from './chatHelpers';
 
 /**
  * Persists attachment blobs in a `<chat>.attach` sidecar; the `.chat` keeps only `{kind,name,mime,ref}`.
@@ -111,11 +112,7 @@ export class AttachmentStore {
   async prune(doc: ChatDoc): Promise<void> {
     if (!this.cache) return;        // only if attachments have been/were loaded
     if (this.loadFailed) return;    // store unreadable: never delete from a set we couldn't read
-    const used = new Set<string>();
-    for (const m of doc.messages) {
-      for (const a of (m.attachments ?? [])) if (a.ref) used.add(a.ref);
-      for (const v of (m.variants ?? [])) for (const a of (v.attachments ?? [])) if (a.ref) used.add(a.ref);
-    }
+    const used = attachmentRefs(doc.messages);
     let changed = false;
     for (const id of Object.keys(this.cache)) {
       if (!used.has(id)) { delete this.cache[id]; changed = true; }

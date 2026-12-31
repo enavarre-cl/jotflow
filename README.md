@@ -35,6 +35,16 @@ management and neural text‑to‑speech without leaving the editor.
   conversation **without adding it to the conversation**: the answer streams into a card over the
   composer (no tools, one reply) and is never written to the `.chat`, so it doesn't cost context on
   later turns. It works **while a response is still streaming**. Dismiss with **×** / `Esc`.
+- 🎨 **Drawing mode** (Venice and OpenRouter) — the picture button in the composer turns the chat
+  box into a drawing box. The chat's own model writes the **scene** (what the conversation looks
+  like right now) and from it the **image prompt**, in the form the chosen image model reads
+  (sentences, keywords or anime tags) — with a **negative prompt** for the models that use one; all
+  are editable and can be written again. Send draws
+  it. Then type **what to change** and send: the chat's model looks at the drawing, reasons, and
+  rewrites the prompt before it is drawn again. Drawings appear under the last message, are stored
+  next to the chat (`.attach`) and are **never part of the conversation sent to the model**. The
+  **Drawing** panel (palette button, top bar) holds the drawing model and the **standing
+  instructions** (style, what to show, what to leave out), inline and/or in `.md` files.
 - 🧠 **Reasoning / thinking** and **Tools** panels for models that expose them — each panel's
   **open/closed state is remembered per conversation** (saved in the `.chat`), so closing one keeps it
   closed even while the next answer streams its reasoning or tool calls.
@@ -222,12 +232,13 @@ Jotflow is **MIT** licensed. It bundles or downloads third‑party components un
 
 Recent highlights — every release is in [CHANGELOG.md](CHANGELOG.md):
 
+- **3.3** — Drawing mode: draw the scene of a chat with an image model of Venice or OpenRouter, and
+  correct the drawing in rounds.
 - **3.2** — Venice as a third backend, next to Ollama and OpenRouter.
 - **3.1** — Tools can show images to the model. Fixes: model list stuck on "Loading…", replies
   hidden in the reasoning panel, tool calls shown as text.
 - **3.0.1** — Security fix: a repository's settings can no longer redirect your API key. Please update.
 - **3.0** — `/btw` side questions. Backends are now Ollama and OpenRouter only (breaking).
-- **2.9** — Loop guard for models stuck repeating themselves; Stop keeps the partial response.
 
 ## Contributing
 

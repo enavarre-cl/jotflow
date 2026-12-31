@@ -19,7 +19,8 @@ const sidepanels = $('sidepanels');
 export function updateSide() {
   const open = !configPanel.classList.contains('hidden')
     || !thinkPanel.classList.contains('hidden')
-    || !toolsPanel.classList.contains('hidden');
+    || !toolsPanel.classList.contains('hidden')
+    || !$('drawPanel').classList.contains('hidden');
   sidepanels.classList.toggle('hidden', !open);
 }
 // Panel visibility is a per-conversation preference persisted in the .chat (doc.ui.thinkOpen /

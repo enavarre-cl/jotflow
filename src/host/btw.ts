@@ -46,6 +46,14 @@ export interface BtwWireOpts {
  * asked mid-turn follows the user message that is still being answered.
  */
 export function buildBtwWire(doc: ChatDoc, question: string, o: BtwWireOpts): ChatMessage[] {
+  return buildSideWire(doc, btwPrompt(question), o);
+}
+
+/**
+ * The same wire for ANY one-off request about the conversation (`instruction` is its last, `user`
+ * message): the side question above, and the scene description of «Draw the scene».
+ */
+export function buildSideWire(doc: ChatDoc, instruction: string, o: BtwWireOpts): ChatMessage[] {
   let history = doc.messages.slice();
   let summaryText = '';
   let trim = false;
@@ -60,7 +68,7 @@ export function buildBtwWire(doc: ChatDoc, question: string, o: BtwWireOpts): Ch
   if (trim) {
     // Same budget as a turn (75% of the model window): keep the newest messages that fit.
     const budget = o.modelCtx ? Math.floor(o.modelCtx * 0.75) : 16000;
-    let acc = estTokens(o.sysPrompt) + estTokens(summaryText) + estTokens(btwPrompt(question));
+    let acc = estTokens(o.sysPrompt) + estTokens(summaryText) + estTokens(instruction);
     let start = history.length;
     for (let i = history.length - 1; i >= 0; i--) {
       const tk = msgTokens(history[i]);
@@ -100,7 +108,7 @@ export function buildBtwWire(doc: ChatDoc, question: string, o: BtwWireOpts): Ch
     if (wm.attachments?.length) out.attachments = wm.attachments;
     push(out);
   }
-  push({ role: 'user', content: btwPrompt(question) });
+  push({ role: 'user', content: instruction });
 
   const wire: ChatMessage[] = [];
   if (o.sysPrompt.trim()) wire.push({ role: 'system', content: o.sysPrompt });

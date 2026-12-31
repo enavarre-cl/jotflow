@@ -63,6 +63,7 @@ export async function routeEdit(msg: WebviewMessage, ctx: RouterCtx): Promise<vo
         prev.content = `${prev.content}\n\n${cur.content}`.trim();
         const merged = [prev.thinking, cur.thinking].filter(Boolean).join('\n\n');
         if (merged) prev.thinking = merged;
+        if (cur.scenes?.length) prev.scenes = [...(prev.scenes ?? []), ...cur.scenes]; // keep its drawings
         doc.messages.splice(i, 1);
         doc.summary = undefined; // summary indices changed
         await ctx.writeDoc(doc);

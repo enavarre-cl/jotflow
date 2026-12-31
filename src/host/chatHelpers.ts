@@ -55,6 +55,21 @@ export function msgTokens(m: ChatMessage): number {
   return t;
 }
 
+/**
+ * Every `.attach` blob the messages still point to: their attachments, their variants' and their
+ * scene drawings. The single list behind pruning the sidecar and copying it to a fork — a ref left
+ * out here is a blob deleted on the next save.
+ */
+export function attachmentRefs(messages: ChatMessage[]): Set<string> {
+  const used = new Set<string>();
+  for (const m of messages) {
+    for (const a of (m.attachments ?? [])) if (a.ref) used.add(a.ref);
+    for (const v of (m.variants ?? [])) for (const a of (v.attachments ?? [])) if (a.ref) used.add(a.ref);
+    for (const s of (m.scenes ?? [])) if (s.ref) used.add(s.ref);
+  }
+  return used;
+}
+
 /** Is this an internal tool message (hidden in the UI)? An assistant with toolCalls or a 'tool' result. */
 export function isHiddenToolMsg(m: ChatMessage): boolean {
   return m.role === 'tool' || (m.role === 'assistant' && Array.isArray(m.toolCalls) && m.toolCalls.length > 0);

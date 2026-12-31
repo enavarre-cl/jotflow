@@ -2,6 +2,7 @@
  * Configuration panel (⚙): system prompt, sampling parameters (schema-driven), and the
  * read-aloud (TTS) section. Posts config patches to the host.
  */
+import { layerRow } from './promptLayers.js';
 import { t } from '../core/i18n.js';
 import { vscode } from '../core/vscode.js';
 import { $ } from '../core/dom.js';
@@ -207,56 +208,12 @@ const SLIDER_STEP = 0.01; // decimal precision for fractional sliders/number inp
       const missing = Array.isArray(doc.sysPromptMissing) ? doc.sysPromptMissing : [];
       const list = document.createElement('div');
       list.className = 'syslayers';
-      layers.forEach((layer, i) => list.appendChild(sysLayerRow(layer, i, layers.length, !!missing[i])));
+      layers.forEach((layer, i) => list.appendChild(layerRow(layer, i, layers.length, !!missing[i])));
       wrap.appendChild(list);
     }
     return wrap;
   }
 
-  // One .md layer row: [☑ enabled] 📄 name … [↑] [↓] [Open] [✕] (red when the file can't be found)
-  function sysLayerRow(layer, i, count, missing) {
-    const enabled = layer.enabled !== false;
-    const row = document.createElement('div');
-    row.className = 'syslayer' + (enabled ? '' : ' disabled') + (missing ? ' missing' : '');
-
-    const cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.checked = enabled;
-    cb.title = t('Include this layer in the prompt');
-    cb.addEventListener('change', () => vscode.postMessage({ type: 'toggleSysPrompt', index: i, enabled: cb.checked }));
-
-    // Name = a fixed 📄 + the path. The path truncates from the START (CSS `direction: rtl`), so the
-    // END — the part that actually differs between layers, plus the extension — is always visible.
-    const name = document.createElement('span');
-    name.className = 'syslayer-name';
-    name.title = missing ? t('File not found — it will be skipped') + ': ' + layer.path : layer.path;
-    const ico = document.createElement('span');
-    ico.className = 'syslayer-ico';
-    ico.textContent = missing ? '⚠️' : '📄';
-    const pathEl = document.createElement('span');
-    pathEl.className = 'syslayer-path';
-    pathEl.textContent = layer.path;
-    name.appendChild(ico); name.appendChild(pathEl);
-
-    // Actions live in their own box, revealed on hover/focus so the name owns the full width at rest.
-    const actions = document.createElement('span');
-    actions.className = 'syslayer-actions';
-    const up = sysLayerBtn('↑', t('Move up'), i > 0, () => vscode.postMessage({ type: 'moveSysPrompt', index: i, to: i - 1 }));
-    const down = sysLayerBtn('↓', t('Move down'), i < count - 1, () => vscode.postMessage({ type: 'moveSysPrompt', index: i, to: i + 1 }));
-    const open = sysLayerBtn(t('Open'), t('Open the .md file'), true, () => vscode.postMessage({ type: 'openSysPrompt', index: i }));
-    const rm = sysLayerBtn('✕', t('Remove layer'), true, () => vscode.postMessage({ type: 'removeSysPrompt', index: i }));
-    actions.appendChild(up); actions.appendChild(down); actions.appendChild(open); actions.appendChild(rm);
-
-    row.appendChild(cb); row.appendChild(name); row.appendChild(actions);
-    return row;
-  }
-
-  function sysLayerBtn(label, title, enabled, onClick) {
-    const b = document.createElement('button');
-    b.textContent = label; b.title = title;
-    b.disabled = !enabled;
-    if (enabled) b.addEventListener('click', onClick);
-    return b;
-  }
 
   // Dispatches to a per-kind builder; every branch produces the same `cfg-row param` element.
   function paramRow(item) {

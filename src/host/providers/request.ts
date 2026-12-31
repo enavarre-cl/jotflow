@@ -55,3 +55,40 @@ export async function postStream(
   const reader = res.body.getReader();
   return capture ? capture.wrap(reader) : reader;
 }
+
+/** Image generation answers only when the picture is done: allow it far longer than a chat's headers. */
+const JSON_TIMEOUT_MS = 300_000;
+
+/**
+ * POSTs JSON and returns the parsed JSON reply, with the same error formatting as `postStream`.
+ * For the non-streaming endpoints (image generation).
+ */
+export async function postJson<T>(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  signal: AbortSignal,
+  name: string,
+  hint?: (detail: string) => string,
+): Promise<T> {
+  return (await postJsonReply<T>(url, headers, body, signal, name, hint)).json;
+}
+
+/** `postJson` that also hands back the response headers (some backends report outcomes there). */
+export async function postJsonReply<T>(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  signal: AbortSignal,
+  name: string,
+  hint?: (detail: string) => string,
+): Promise<{ json: T; headers: Headers }> {
+  const res = await fetchWithHeadersTimeout(url, { method: 'POST', headers, body: JSON.stringify(body), signal }, JSON_TIMEOUT_MS);
+  const text = await res.text().catch(() => '');
+  if (!res.ok) throw new Error(formatHttpError(name, res.status, res.statusText, text) + (hint ? hint(text) : ''));
+  try {
+    return { json: JSON.parse(text) as T, headers: res.headers };
+  } catch {
+    throw new Error(`${name}: the reply was not valid JSON.`);
+  }
+}

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { ChatDoc, serializeDoc } from './chatDocument';
 import { ChatMessage, ChatVariant, TokenUsage, Attachment } from './providers/types';
-import { sanitizeAttachments, applyVariantToMessage, addUsage } from './chatHelpers';
+import { sanitizeAttachments, applyVariantToMessage, addUsage, attachmentRefs } from './chatHelpers';
 import { tr } from './i18n';
 import { AttachmentStore } from './attachmentStore';
 
@@ -105,11 +105,7 @@ export function makeChatOps(deps: ChatOpsCtx) {
 
     // Copies the attachments referenced by `msgs` to the fork's sidecar (same ids).
     const copyForkAttachments = async (target: vscode.Uri, msgs: ChatMessage[]): Promise<void> => {
-      const refIds = new Set<string>();
-      for (const m of msgs) {
-        for (const a of (m.attachments ?? [])) if (a.ref) refIds.add(a.ref);
-        for (const v of (m.variants ?? [])) for (const a of (v.attachments ?? [])) if (a.ref) refIds.add(a.ref);
-      }
+      const refIds = attachmentRefs(msgs);
       if (!refIds.size) return;
       const src = deps.attachStore.load();
       const dst: Record<string, Attachment> = {};

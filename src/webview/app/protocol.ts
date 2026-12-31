@@ -15,9 +15,11 @@ import {
 } from '../chat/conversation.js';
 import { setStreaming, setSummarizing, applyDocZoom } from '../chat/composer.js';
 import { applyPanelState } from '../chat/panels.js';
-import { notice, showSummarizing, hideSummarizing, showTtsProgress, hideTtsProgress } from '../ui/notifications.js';
+import { notice, showDrawing, showSummarizing, hideSummarizing, showTtsProgress, hideTtsProgress } from '../ui/notifications.js';
+import { onDrawModels, openDraw, renderDraw } from '../panels/draw.js';
 import { showPrompt } from '../ui/prompt.js';
 import { btwDelta, btwEnd, btwError } from '../features/btw.js';
+import { onDrawState, syncDrawBox } from '../features/scene.js';
 
 const providerSelect = $('providerSelect') as HTMLSelectElement;
 const spellSelect = $('spellSelect') as HTMLSelectElement;
@@ -66,6 +68,8 @@ export function handleMessage(msg) {
       applySpellLang();
       applyPanelState(doc); // restore the per-conversation Reasoning/Tools panel visibility
       applyDocZoom(doc);    // restore the per-conversation chat zoom
+      renderDraw();         // the Drawing panel (model and instructions of this chat)
+      syncDrawBox();        // drawing mode's scene and image prompt
       renderConfig();
       renderConversation();
       updateContextBar();
@@ -86,6 +90,7 @@ export function handleMessage(msg) {
         renderConfig();
       }
       renderModels(msg.models, msg.current, msg.error);
+      renderDraw(); // the backend in effect may have changed: its drawing models are others
       break;
     }
     case 'streamStart':
@@ -135,6 +140,21 @@ export function handleMessage(msg) {
       break;
     case 'notice':
       notice(msg.message, false);
+      break;
+    case 'drawModels': // the backend's image models, for the Drawing panel
+      onDrawModels(msg);
+      break;
+    case 'openDraw':
+      openDraw();
+      break;
+    case 'drawState': // drawing mode: the scene and the image prompt as the host just wrote them
+      onDrawState(msg);
+      break;
+    case 'drawStatus':
+      // Drawing mode is running (its stage) or over (null). It locks the composer like a turn, so
+      // Stop cancels it.
+      showDrawing(msg.stage);
+      setStreaming(!!msg.stage);
       break;
     case 'error':
       notice(msg.message, true);

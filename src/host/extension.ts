@@ -16,6 +16,8 @@ import { routeMessage, WebviewMessage } from './messageRouter';
 import { setUiAsker, Asker, PromptResult } from './uiPrompt';
 import { makeChatOps } from './chatOps';
 import { makeBtw } from './btw';
+import { makeScene } from './scene';
+import { drawStyle } from './drawStyles';
 import { makeTtsBackend } from './ttsBackend';
 import { makeSystemPrompt, splitGlobPattern } from './systemPrompt';
 import { makeLoadModels } from './loadModels';
@@ -257,7 +259,7 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
     // Roots a system-prompt layer may live in: the .chat's own folder + any workspace folder. Project
     // files are fine; a shared .chat still cannot pull arbitrary files (e.g. ../../etc/passwd) into
     // the prompt and exfiltrate them to the model.
-    const { resolveSystemPrompt, readSystemPrompt, sysPromptPathAllowed, sysPromptLayerMissing } = makeSystemPrompt(document);
+    const { resolveSystemPrompt, readSystemPrompt, readDrawPrompt, sysPromptPathAllowed, sysPromptLayerMissing } = makeSystemPrompt(document);
 
     // Resolves a path/glob (relative to the .chat's folder) to .chat-relative file paths — the same
     // shape the layer list stores — within the layer allow-list. Powers the "refresh" button: a bare
@@ -286,16 +288,23 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
     // Copy of the doc with resolved attachments (for the webview), without touching the persisted doc.
     // `sysPromptTokens` = tokens of the EFFECTIVE system prompt (base + all enabled layer contents):
     // the webview only has the layer paths, so without this its context bar undercounts when layers are used.
-    const resolveDocForView = (doc: ChatDoc): ChatDoc & { sysPromptTokens: number; sysPromptMissing: boolean[] } => ({
+    const resolveDocForView = (doc: ChatDoc): ChatDoc & { sysPromptTokens: number; sysPromptMissing: boolean[]; drawPromptMissing: boolean[]; drawNegative: boolean } => ({
       ...doc,
       sysPromptTokens: estTokens(readSystemPrompt(doc).text),
       // Per-layer existence (aligned with systemPromptFiles) so the config UI can flag missing files in red.
       sysPromptMissing: (doc.systemPromptFiles ?? []).map(sysPromptLayerMissing),
+      drawPromptMissing: (doc.draw?.promptFiles ?? []).map(sysPromptLayerMissing), // same, for the drawing prompt
+      drawNegative: !!drawStyle({ id: doc.draw?.models?.[doc.provider]?.[0] ?? '' }).negative, // the drawing model takes a negative prompt
       // Tool messages are never rendered, so their images (returned by a tool) stay as refs: no
       // point shipping those blobs to the webview on every history push.
-      messages: doc.messages.map((m) =>
-        m.attachments && m.role !== 'tool' ? { ...m, attachments: m.attachments.map(attachStore.resolve) } : m
-      ),
+      messages: doc.messages.map((m) => {
+        if (m.role === 'tool' || (!m.attachments && !m.scenes)) return m;
+        const out = { ...m };
+        if (m.attachments) out.attachments = m.attachments.map(attachStore.resolve);
+        // Scene drawings: resolved the same way, keeping how each was made (prompt / model).
+        if (m.scenes) out.scenes = m.scenes.map((s) => ({ ...attachStore.resolve(s), prompt: s.prompt, model: s.model }));
+        return out;
+      }),
     });
 
     const sendStatus = (state: 'checking' | 'ok' | 'error', detail = ''): void => {
@@ -324,6 +333,12 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
     const { handleBtw, stopBtw } = makeBtw({
       webview, getDoc, modelContexts: () => modelContextsRef.value, modelVision: () => modelVisionRef.value,
       resolveSystemPrompt, resolveAttachment: attachStore.resolve,
+    });
+    // «Draw the scene»: the chat's model describes it, the backend's drawing model draws it.
+    const { handleDraw, loadDrawModels, removeScene } = makeScene({
+      webview, getDoc, writeDoc, sendHistory: () => sendHistory(), abortRef, readDrawPrompt,
+      modelContexts: () => modelContextsRef.value, modelVision: () => modelVisionRef.value,
+      resolveSystemPrompt, resolveAttachment: attachStore.resolve, storeAttachments: (atts) => attachStore.store(atts),
     });
     const sendHistory = (): void => {
       const doc = getDoc();
@@ -360,7 +375,7 @@ class ChatEditorProvider implements vscode.CustomTextEditorProvider {
       }
       void routeMessage(msg, {
         webview, getDoc, writeDoc, pushDoc, pushLang, sendHistory, loadModels,
-        handleSend, handleBtw, stopBtw, handleGenerate, handleFork, handleContinue, handleRegenerate, setVariant, deleteVariant,
+        handleSend, handleBtw, stopBtw, handleDraw, loadDrawModels, removeScene, handleGenerate, handleFork, handleContinue, handleRegenerate, setVariant, deleteVariant,
         ensureSummary, synthPiper, synthChatterbox, killPiper, resolveSystemPrompt, tlog, applyPatch,
         abortRef, busyRef, ttsTokenRef,
         spellWords: this.spellWords, downloadedVoiceIds: () => this.downloadedVoiceIds(),

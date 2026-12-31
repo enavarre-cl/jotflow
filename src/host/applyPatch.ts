@@ -3,6 +3,9 @@ import { ChatDoc, ChatParams } from './chatDocument';
 import { isProviderId } from './providers';
 import { SPELL_LANGS } from './spellWords';
 
+/** Drawing models a chat draws with: one — a drawing is corrected in rounds, one image at a time. */
+export const MAX_DRAW_MODELS = 1;
+
 const TOGGLE_KEYS: (keyof ChatParams)[] = [
   'maxTokens', 'contextMessages', 'contextLength', 'numThreads', 'topK', 'topP', 'minP', 'topA',
   'repeatPenalty', 'presencePenalty', 'frequencyPenalty', 'seed',
@@ -18,6 +21,14 @@ export interface ChatPatch {
   systemPrompt?: string;
   systemPromptGlob?: string;
   spellLang?: string;
+  /** Drawing mode: the standing instructions, the drawing model of the chat's backend, and the
+   *  scene and image prompt being worked on. */
+  drawPrompt?: string;
+  drawModels?: string[];
+  drawUnblurred?: boolean;
+  drawSceneText?: string;
+  drawImagePrompt?: string;
+  drawNegativePrompt?: string;
   ui?: { thinkOpen?: boolean; toolsOpen?: boolean; configSections?: string[]; zoom?: number };
   params?: Record<string, unknown>;
 }
@@ -35,6 +46,22 @@ export function applyPatch(doc: ChatDoc, patch: ChatPatch | null | undefined): v
   }
   if (typeof patch.spellLang === 'string' && ['auto', 'off', ...SPELL_LANGS].includes(patch.spellLang)) {
     doc.spellLang = patch.spellLang as ChatDoc['spellLang'];
+  }
+  if (typeof patch.drawPrompt === 'string') {
+    doc.draw = { ...doc.draw, prompt: patch.drawPrompt.trim() ? patch.drawPrompt : undefined };
+  }
+  if (Array.isArray(patch.drawModels)) {
+    // For the backend in effect after this patch.
+    const ids = [...new Set(patch.drawModels.filter((s): s is string => typeof s === 'string' && !!s))].slice(0, MAX_DRAW_MODELS);
+    const models = { ...doc.draw?.models };
+    if (ids.length) models[doc.provider] = ids; else delete models[doc.provider];
+    doc.draw = { ...doc.draw, models };
+  }
+  if (typeof patch.drawSceneText === 'string') doc.draw = { ...doc.draw, scene: patch.drawSceneText.trim() ? patch.drawSceneText : undefined };
+  if (typeof patch.drawImagePrompt === 'string') doc.draw = { ...doc.draw, imagePrompt: patch.drawImagePrompt.trim() ? patch.drawImagePrompt : undefined };
+  if (typeof patch.drawNegativePrompt === 'string') doc.draw = { ...doc.draw, negativePrompt: patch.drawNegativePrompt.trim() ? patch.drawNegativePrompt : undefined };
+  if (typeof patch.drawUnblurred === 'boolean') {
+    doc.draw = { ...doc.draw, unblurred: patch.drawUnblurred || undefined };
   }
 
   if (patch.ui && typeof patch.ui === 'object') {

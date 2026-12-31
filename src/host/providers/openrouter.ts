@@ -1,5 +1,5 @@
-import { ChatMessage, ChatResult, GenerationParams, LLMProvider, ModelInfo, StreamCallbacks } from './types';
-import { postStream } from './request';
+import { ChatMessage, ChatResult, GeneratedImage, GenerationParams, ImageModelInfo, ImageRequest, LLMProvider, ModelInfo, StreamCallbacks } from './types';
+import { postJson, postStream } from './request';
 import { httpFetch } from '../http';
 import { isImageOutputModel } from './multimodal';
 import { openAIChatBody, readOpenAIStream } from './openaiStream';
@@ -11,6 +11,11 @@ interface OpenAIModel {
   context_length?: number;
 }
 interface OpenAIModelsResponse { data?: OpenAIModel[] }
+interface ImageModel { id?: string; name?: string; description?: string }
+interface ImageReply {
+  data?: { b64_json?: string; url?: string; media_type?: string }[];
+  usage?: { cost?: number };
+}
 
 /**
  * Provider for OpenRouter (hosted models behind an OpenAI-format chat-completions API, plus
@@ -94,5 +99,33 @@ export class OpenRouterProvider implements LLMProvider {
       signal: cb.signal,
     }, 'OpenRouter');
     return readOpenAIStream(reader, cb, 'OpenRouter');
+  }
+
+  /** The models of OpenRouter's Images API (`/images/models`) — not the chat models. */
+  async listImageModels(): Promise<ImageModelInfo[]> {
+    const res = await httpFetch(this.url('/images/models'), { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`Could not list models (${res.status} ${res.statusText})`);
+    const json = await res.json() as { data?: ImageModel[] };
+    return (Array.isArray(json?.data) ? json.data : [])
+      .filter((m) => typeof m?.id === 'string')
+      .map((m) => ({ id: m.id as string, name: m.name, description: m.description })); // id guaranteed by the filter
+  }
+
+  /** Draws `req.prompt` through OpenRouter's Images API; size and format are left to the model's defaults. */
+  async generateImage(model: string, req: ImageRequest, signal: AbortSignal): Promise<GeneratedImage> {
+    const json = await postJson<ImageReply>(this.url('/images'), this.headers(), { model, prompt: req.prompt, response_format: 'b64_json' }, signal, 'OpenRouter');
+    const item = Array.isArray(json?.data) ? json.data.find((d) => d?.b64_json || d?.url) : undefined;
+    if (!item) throw new Error('OpenRouter: the drawing model returned no image.');
+    let data = item.b64_json ?? '';
+    let mime = item.media_type || 'image/png';
+    if (!data && item.url) {
+      // Asked for base64, but a provider may still answer with a (signed, short-lived) URL.
+      const img = await httpFetch(item.url, { signal });
+      if (!img.ok) throw new Error(`OpenRouter: could not download the image (${img.status}).`);
+      data = Buffer.from(await img.arrayBuffer()).toString('base64');
+      mime = img.headers.get('content-type')?.split(';')[0] || mime;
+    }
+    const cost = json.usage?.cost;
+    return { mime, data: data.replace(/^data:[^;,]+;base64,/, ''), ...(typeof cost === 'number' ? { cost } : {}) };
   }
 }

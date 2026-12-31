@@ -3,6 +3,53 @@
 All notable changes to Jotflow. Format based on
 [Keep a Changelog](https://keepachangelog.com/); versioning follows [SemVer](https://semver.org/).
 
+## [3.3.0] - 2026-12-31
+
+### Added
+- **Drawing mode**, for chats on Venice or OpenRouter. The picture button in the composer turns
+  the chat box into a drawing box, where a drawing is made and then corrected in rounds:
+  - **Scene** — what the conversation looks like right now, written by the chat's own model. Edit
+    it freely, or have it written again from the conversation with its ⟳ button.
+  - **Image prompt** — the exact text sent to the image model, written from the scene. Edit it by
+    hand, or have it written again from the scene with its ⟳ button.
+  - **Negative prompt** — what must not appear in the image, written with the prompt and
+    corrected with it. Shown only for an image model that honours one (Stable Diffusion XL and
+    3.5 on Venice; marked "negative prompt" in the model list). Empty uses that model's usual one.
+  - **The message field** becomes "what should change". Send with it empty draws the prompt
+    (writing the scene and the prompt first if they are missing). Send with a correction — "the
+    coat is red, not grey", "wider shot" — has the chat's model rewrite the prompt first: it is
+    shown the last drawing in the chat (when it can see images), the scene, the prompt that was
+    used and your correction, with reasoning switched on, and the corrected prompt is then drawn.
+  Each drawing appears under the last message with the prompt that produced it, and can be saved,
+  deleted, or have its prompt copied. Drawings are stored in the chat's `.attach` file and are
+  never part of the conversation sent to the model, so they cost no context. **Stop** cancels any
+  step. The scene and the prompt are kept in the chat.
+- **Drawing panel** (palette button in the top bar) with this chat's drawing settings:
+  - **Drawing model** — the image model of the backend that draws (with its price when the
+    backend lists it); the choice is kept per backend.
+  - **Unblurred adult content** (Venice) — Venice blurs drawings it classifies as adult unless
+    asked not to. Off leaves it to your API key's own setting.
+  - **Standing instructions** — rules the chat's model follows every time it describes the scene
+    or writes the prompt (style, what to show, what to leave out), written inline and/or kept in
+    `.md` files that can be reordered and switched off, like the system prompt's.
+- **The image prompt is written for the kind of image model that will draw it.** Image models do
+  not read a prompt the same way, and backends publish limits per model but no prompting guide:
+  Stable Diffusion XL models (Lustify…) get short keyword phrases and anime models trained on
+  Danbooru tags (Illustrious, Pony…) get tags — both marked in the model list — while the rest
+  (Flux, Qwen, Z-Image, Seedream, SD 3.5…) get full sentences. The length asked for never exceeds
+  what the model accepts. **Changing the drawing model to one that reads differently rewrites the
+  prompt at hand for it** — same content, corrections included, in the new form — so a paragraph
+  is never sent to a keyword model or the other way round; within one family nothing is rewritten.
+  A negative prompt is written and sent only to models that use it:
+  checked against Venice with a fixed seed, SD 3.5 and the SDXL models change the image with it,
+  while Z-Image and Chroma return the very same image; OpenRouter's Images API has no such field.
+- **A drawing the backend's moderation blocks is reported, not saved.** Venice answers those with
+  a blacked-out image instead of an error; it is recognised and explained (that filter is
+  Venice's own and cannot be switched off). A drawing Venice blurred is kept, with a note on how
+  to ask for it unblurred.
+- Things to know: drawings use the model's default size (square on most); on Venice the
+  watermark is off; correcting a drawing changes the image prompt, not the scene.
+
 ## [3.2.0] - 2026-12-31
 
 ### Added

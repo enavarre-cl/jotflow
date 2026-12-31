@@ -307,6 +307,7 @@ export function renderConversation() {
       addMessage(m.role, m.content, {
         thinking: turnThinking,
         attachments: m.attachments,
+        scenes: m.scenes,
         toolActivity: activity,
         index: i,
         id: m.id,
@@ -348,7 +349,7 @@ export function renderConversation() {
     // Image attachments load asynchronously with no reserved height (width:100%; height:auto), so one
     // above the viewport growing after the rebuild would push the anchor down and the view would jump
     // back several messages. Re-pin as each image settles (load or error), until the user scrolls away.
-    const pendingImgs = ([...messagesEl.querySelectorAll('.msg-attachments img')] as HTMLImageElement[]).filter((im) => !im.complete);
+    const pendingImgs = ([...messagesEl.querySelectorAll('.msg-attachments img, .msg-scenes img')] as HTMLImageElement[]).filter((im) => !im.complete);
     if (pendingImgs.length) {
       let remaining = pendingImgs.length;
       const release = () => { remaining = 0; messagesEl.removeEventListener('wheel', release); };
